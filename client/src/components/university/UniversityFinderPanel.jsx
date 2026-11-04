@@ -94,7 +94,7 @@ const deriveStudentContext = (lead = {}) => {
   };
 };
 
-function UniversityFinderPanel({ lead }) {
+function UniversityFinderPanel({ lead, readOnly = false }) {
   const shortlist = useShortlist(lead?._id);
   const { countries } = useLookups('');
 
@@ -433,7 +433,7 @@ function UniversityFinderPanel({ lead }) {
                   >
                     View
                   </Button>
-                  {onList ? (
+                  {readOnly ? (onList ? <Typography component="span" sx={{ fontSize: 12, fontWeight: 600, color: 'success.dark' }}>On shortlist</Typography> : null) : onList ? (
                     <Tooltip title="On shortlist — click to remove" arrow placement="left">
                       <Button
                         size="small"

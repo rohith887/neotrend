@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box } from '@mui/material';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Box, useMediaQuery } from '@mui/material';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import PhoneInTalkIcon from '@mui/icons-material/PhoneInTalk';
 import SpeedIcon from '@mui/icons-material/Speed';
 import TimerIcon from '@mui/icons-material/Timer';
@@ -27,11 +27,11 @@ import CallAssistFeedbackForm from './callassist/CallAssistFeedbackForm.jsx';
 import CallScreen from './CallScreen.jsx';
 import { CounselorProvider } from '../context/CounselorContext.jsx';
 import AgentWorkspace from './AgentWorkspace.jsx';
+import LeadStatusStrip from './LeadStatusStrip.jsx';
 import SupervisorDashboard from './SupervisorDashboard.jsx';
 
 import CounselorMyStudents from './counselor/CounselorMyStudents.jsx';
 import CounselorFollowUps from './counselor/CounselorFollowUps.jsx';
-import CounselorCounseling from './counselor/CounselorCounseling.jsx';
 import CounselorApplications from './counselor/CounselorApplications.jsx';
 import CounselorRegistration from './counselor/CounselorRegistration.jsx';
 import CounselorDocuments from './counselor/CounselorDocuments.jsx';
@@ -86,7 +86,6 @@ const COUNSELOR_VIEWS = {
   'alerts':              CounselorAlerts,
   'my-students':          CounselorMyStudents,
   'follow-ups':           CounselorFollowUps,
-  'counseling':           CounselorCounseling,
   'applications':         CounselorApplications,
   'registration':         CounselorRegistration,
   'documents':            CounselorDocuments,
@@ -120,7 +119,6 @@ const COUNSELOR_PATH_TO_VIEW = {
   '/counselor/alerts': 'alerts',
   '/counselor/students': 'my-students',
   '/counselor/follow-ups': 'follow-ups',
-  '/counselor/counseling': 'counseling',
   '/counselor/applications': 'applications',
   '/counselor/registration': 'registration',
   '/counselor/documents': 'documents',
@@ -171,11 +169,26 @@ export default function Layout() {
   useEffect(() => { setNavigate(routerNavigate); }, [routerNavigate]);
 
   const view = useMemo(() => getViewFromPath(location.pathname, role), [location.pathname, role]);
-  const routePayload = location.state || null;
+  const routePayload = useMemo(() => {
+    if (isCounselor && ['/counselor/registration', '/counselor/applications', '/counselor/documents', '/counselor/payments', '/counselor/visa-process'].includes(location.pathname)) {
+      const student = new URLSearchParams(location.search).get('student');
+      return student ? { ...location.state, _id: student } : location.state || null;
+    }
+    return location.state || null;
+  }, [isCounselor, location.pathname, location.search, location.state]);
   const isWorkspaceRoute = isCounselor && location.pathname === '/counselor/workspace';
-  // Workspace is the counselor Home — the sidebar is always visible and the
-  // collapsed state is purely user-controlled via the hamburger toggle.
-  const [collapsed, setCollapsed] = useState(false);
+  const [manualCollapsed, setManualCollapsed] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const [sidebarKeyboardFocused, setSidebarKeyboardFocused] = useState(false);
+  const supportsHover = useMediaQuery('(hover: hover) and (pointer: fine)');
+  const collapsed = isCounselor
+    ? !(sidebarPinned || sidebarHovered || sidebarKeyboardFocused)
+    : manualCollapsed;
+
+  useEffect(() => {
+    if (!supportsHover) setSidebarHovered(false);
+  }, [supportsHover]);
 
   // Extract the report id from /reports/:reportId so the Reports page can open
   // directly on the requested report destination.
@@ -188,7 +201,13 @@ export default function Layout() {
   // up; for every other view it matches the component view id.
   const activeNavId = reportId || view;
 
-  const handleToggleCollapse = () => setCollapsed((c) => !c);
+  const handleToggleCollapse = () => {
+    if (isCounselor) {
+      setSidebarPinned(pinned => !pinned);
+      setSidebarHovered(false);
+      setSidebarKeyboardFocused(false);
+    } else setManualCollapsed(previous => !previous);
+  };
 
   // Counselors may navigate to every counselor view (including follow-ups,
   // counseling and alerts) even when an item is hidden from the sidebar —
@@ -200,7 +219,9 @@ export default function Layout() {
   const navigate = (id, state = null) => {
     if (allowedIds.includes(id)) {
       const path = getPathForView(id, role);
-      routerNavigate(path, { state });
+      const studentQuery = isCounselor && ['registration', 'applications', 'documents', 'payments', 'visa-process'].includes(id) && state?._id
+        ? `?student=${encodeURIComponent(state._id)}` : '';
+      routerNavigate(path + studentQuery, { state });
     }
   };
 
@@ -210,8 +231,9 @@ export default function Layout() {
 
     // Call state for the top nav bar (workspace view only).
     const {
-      callStatus, lead, fetchingLead, startCall, endCall, fetchCall,
+      callStatus, lead, fetchingLead, restoringCall, startCall, endCall, fetchCall,
       setOnDispositionSaved, activeCall, callRefs, phone, recovering,
+      availability, breaking, openBreakModal, endBreak,
     } = useAgent();
 
     // ── Derived call-control state (single source of truth) ──────
@@ -223,10 +245,19 @@ export default function Layout() {
     //   after End (ENDED) → Fetch ✓, Start ✓, End ✗
     const callActive = CALL_ACTIVE.has(callStatus);
     const callEnding = callStatus === CALL_STATUS.ENDING;
-    const canFetchCall = !callActive && !fetchingLead;
+    const canFetchCall = !callActive && !fetchingLead && !restoringCall;
     const canStartCall = !!lead && !callActive && !fetchingLead
       && (callStatus === CALL_STATUS.IDLE || callStatus === CALL_STATUS.ENDED);
     const canEndCall = callActive && !callEnding;
+
+    // Enter the existing caller desk with a loaded lead. Opening the tab must
+    // never mount an empty disposition/profile skeleton or refetch a live lead.
+    const openCaller = async () => {
+      if (restoringCall) return;
+      if (lead || callActive) { navigate('workspace'); return; }
+      const loaded = await fetchCall();
+      if (loaded) navigate('workspace');
+    };
 
     // Dev diagnostic — prints the exact values the buttons derive from.
     useEffect(() => {
@@ -366,12 +397,13 @@ export default function Layout() {
         <Header
           onToggleCollapse={null}
           agentView={view}
-          agentNavigate={navigate}
+          agentNavigate={id => id === 'workspace' ? openCaller() : navigate(id)}
+          agentWorkspaceLoading={restoringCall || fetchingLead}
           onAgentRefresh={() => agentRefreshHandler?.()}
         />
         {/* ── Call controls — workspace view only (Dashboard/Call Workspace/
            Alerts nav + Live/Refresh now live in the shared Header) ── */}
-        {view === 'workspace' && (
+        {view === 'workspace' && (lead || callActive) && (
           <Box
             component="nav"
             aria-label="Call controls"
@@ -428,7 +460,7 @@ export default function Layout() {
                 icon={<CallReceivedIcon sx={{ fontSize: 15 }} />}
                 label={fetchingLead ? 'Fetching…' : 'Fetch Call'}
                 color="#0f766e"
-                onClick={() => fetchCall(lead?._id)}
+                onClick={async () => { if (await fetchCall()) navigate('workspace'); }}
                 disabled={!canFetchCall}
                 loading={fetchingLead}
                 title="Fetch the next lead to call"
@@ -478,8 +510,18 @@ export default function Layout() {
             </Box>
           </Box>
         )}
+        {/* Break controls previously lived on the empty desk. Keep the same
+            controls reachable without requiring an empty caller page. */}
+        {!lead && !restoringCall && !callActive && <Box sx={{ px: '18px', pt: '10px' }}>
+          <LeadStatusStrip onBreak={availability === 'break'} breaking={breaking}
+            onBreakIn={openBreakModal} onBreakOut={endBreak} />
+        </Box>}
         <Box component="main" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>
-          <AgentView
+          {view === 'workspace' && !lead ? (
+            restoringCall ? <Box role="status" sx={{ p: 3 }}>Restoring caller session…</Box> :
+            callActive ? <Box role="status" sx={{ p: 3 }}>Call recovered. Student details are unavailable. End the active call before fetching another lead.</Box> :
+            <Navigate to="/agent/dashboard" replace />
+          ) : <AgentView
             onGoToWorkspace={() => navigate('workspace')}
             assistNoteOpen={callAssistNoteOpen}
             onViewAssist={() => {
@@ -487,7 +529,7 @@ export default function Layout() {
               setCallAssistOpen(true);
             }}
             onDismissAssist={() => setCallAssistNoteOpen(false)}
-          />
+          />}
         </Box>
         <BreakModal />
         <CallAssistPopup
@@ -529,11 +571,22 @@ export default function Layout() {
       className={collapsed && !isWorkspaceRoute ? 'sh-shell--collapsed' : undefined}
       sx={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
     >
-      <Header onToggleCollapse={handleToggleCollapse} />
+      <Header onToggleCollapse={handleToggleCollapse} sidebarExpanded={!collapsed}
+        sidebarPinned={isCounselor ? sidebarPinned : undefined} />
       <Box sx={{ flex: 1, display: 'flex', overflow: 'hidden', minHeight: 0 }}>
-        {/* Sidebar: always visible — workspace is the counselor Home. Toggling
-            the hamburger switches between 250px expanded and 56px icon-only. */}
-        <Sidebar view={activeNavId} onNavigate={navigate} collapsed={collapsed} />
+        <Sidebar view={activeNavId} onNavigate={navigate} collapsed={collapsed}
+          onExpand={isCounselor ? () => setSidebarPinned(true) : undefined}
+          onPointerEnter={event => {
+            if (isCounselor && supportsHover && event.pointerType === 'mouse') setSidebarHovered(true);
+          }}
+          onPointerLeave={() => setSidebarHovered(false)}
+          onPointerDown={() => setSidebarKeyboardFocused(false)}
+          onFocusCapture={event => {
+            if (isCounselor && event.target.matches(':focus-visible')) setSidebarKeyboardFocused(true);
+          }}
+          onBlurCapture={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setSidebarKeyboardFocused(false);
+          }} />
         <Box component="main" sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0, bgcolor: 'background.default' }}>
             <Box sx={{
               flex: 1,

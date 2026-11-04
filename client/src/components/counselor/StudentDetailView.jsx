@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box, Chip, Paper,
-  Skeleton, TextField, Tooltip, Typography,
+  Skeleton, TextField, Typography,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import AssignmentIcon from '@mui/icons-material/Assignment';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ChatBubbleIcon from '@mui/icons-material/ChatBubble';
 import DescriptionIcon from '@mui/icons-material/Description';
 import EmailIcon from '@mui/icons-material/Email';
@@ -26,25 +25,19 @@ import PublicIcon from '@mui/icons-material/Public';
 import SchoolIcon from '@mui/icons-material/School';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import { fetchLeadById, fetchInteractions, createInteraction } from '../../api/leads.js';
-import client from '../../api/client.js';
-import { useApplications } from '../../hooks/useApplications.js';
 import { useDispositions } from '../../api/useDispositions.js';
 import { useCounselor } from '../../context/CounselorContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { lifecycleOf, stageLabel, stageTone } from '../../utils/lifecycle.js';
 import { CountryLabel } from '../../utils/flag.jsx';
-import {
-  deriveStepStates,
-  JourneyRegistration, JourneyDocuments, JourneyPayments, JourneyVisa,
-} from '../CounselorWorkspace.jsx';
-import UniversityFinderPanel from '../university/UniversityFinderPanel.jsx';
-import ShortlistPanel from '../university/ShortlistPanel.jsx';
-import ApplicationsPanel from '../application/ApplicationsPanel.jsx';
+import useStudentJourney from '../journey/useStudentJourney.jsx';
+import { buildFeed } from '../journey/timeline.js';
 import StatusChip from '../../ui/mui/StatusChip.jsx';
 import PrimaryButton from '../../ui/mui/PrimaryButton.jsx';
 import SecondaryButton from '../../ui/mui/SecondaryButton.jsx';
 import AppDialog from '../../ui/mui/AppDialog.jsx';
 import MentionInput from '../MentionInput.jsx';
+import { STATE_LABEL } from '../journey/journeyModel.js';
 
 /* ═══════════════════════════════════════════════════════════════════════
    STUDENT DETAIL VIEW — the counselor's single source of truth for one
@@ -71,30 +64,15 @@ import MentionInput from '../MentionInput.jsx';
 
 const JOURNEY = [
   { id: 'counseling',   label: 'Counseling',   icon: <ForumIcon /> },
+  { id: 'assessments',  label: 'Assessments',  icon: <AssessmentIcon /> },
+  { id: 'registration', label: 'Registration', icon: <HowToRegIcon /> },
   { id: 'universities', label: 'Universities', icon: <SchoolIcon /> },
   { id: 'shortlist',    label: 'Shortlist',    icon: <PlaylistAddCheckIcon /> },
   { id: 'applications', label: 'Applications', icon: <AssignmentIcon /> },
-  { id: 'registration', label: 'Registration', icon: <HowToRegIcon /> },
-  { id: 'documents',    label: 'Documents',    icon: <DescriptionIcon /> },
+  { id: 'documents',   label: 'Documents',    icon: <DescriptionIcon /> },
   { id: 'payments',     label: 'Payments',     icon: <PaymentIcon /> },
   { id: 'visa',         label: 'Visa',         icon: <FlightTakeoffIcon /> },
 ];
-
-const BLOCKED_STATES = new Set([
-  'rejected', 'denied', 'failed', 'cancelled', 'expired', 'non-compliance',
-  'not-applicable', 'on-hold', 'deferred', 'lost',
-]);
-
-const FIELD_FOR = {
-  counseling: 'counselingStatus',
-  universities: null,
-  shortlist: null,
-  applications: 'applicationStatus',
-  registration: 'registrationStatus',
-  documents: 'documentStatus',
-  payments: 'paymentStatus',
-  visa: 'visaStatus',
-};
 
 const M_EMPTY = '—';
 const NOT_PROVIDED = 'Not provided';
@@ -143,103 +121,12 @@ const fmtDT = (iso, when = true) => {
 };
 const fmtDate = (iso) => fmtDT(iso, false);
 
-/* ── Shared recent-activity feed: disposition history + interactions ───── */
-function buildFeed(lead, sortedInteractions) {
-  const entries = [];
-  (lead?.dispositionHistory ?? []).forEach((dh, i) => {
-    if (dh?.dispositionName) entries.push({
-      key: `dh-${i}`, at: dh.changedAt || dh.changed_on || null,
-      title: dh.dispositionName, note: dh.note, by: dh.changedBy, type: 'disposition',
-    });
-  });
-  sortedInteractions.forEach((it, i) => {
-    if (!it?.dispositionName && !it?.disposition && !it?.remarks) return;
-    entries.push({
-      key: `it-${it._id || i}`, at: it.calledAt || it.createdAt || null,
-      title: it.disposition?.name || it.dispositionName || 'Interaction',
-      note: it.remarks, by: it.counselor || it.agent || null, type: 'interaction',
-    });
-  });
-  return entries.sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0));
-}
-
-/* ═══════════════════════════════════════════════════════════════════════
-   COMPACT HORIZONTAL JOURNEY STEPPER — navigation, not cards (~55px).
-   ═══════════════════════════════════════════════════════════════════════ */
-function JourneyStepper({ lead, active, onOpenStage }) {
-  if (!lead) return null;
-  const steps = deriveStepStates(lead);
-  const stateById = new Map(steps.map((s) => [s.id, s.state]));
-  const stageNodes = JOURNEY.map((cfg) => {
-    const raw = FIELD_FOR[cfg.id] ? lead[FIELD_FOR[cfg.id]] : null;
-    const blocked = BLOCKED_STATES.has(String(raw || '').toLowerCase());
-    const base = stateById.get(cfg.id) || 'upcoming';
-    return { ...cfg, state: (blocked && base !== 'completed') ? 'blocked' : base };
-  });
-
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'flex-start', px: 0.5, pt: 0.15 }}>
-      {stageNodes.map((node, i) => {
-        const activeNow = active === node.id;
-        const filled = node.state === 'completed' || node.state === 'current';
-        const circleColor = activeNow ? '#fff' : node.state === 'completed' ? '#fff' : filled ? 'primary.main' : node.state === 'blocked' ? 'warning.main' : 'grey.400';
-        const circleBg = activeNow ? 'primary.main' : node.state === 'completed' ? 'success.main' : node.state === 'current' ? 'primary.soft' : node.state === 'blocked' ? 'warning.soft' : 'grey.100';
-        const lineFilled = node.state === 'completed';
-        const labelColor = activeNow ? 'primary.main' : node.state === 'current' ? 'primary.main' : node.state === 'completed' ? 'text.secondary' : node.state === 'blocked' ? 'warning.main' : 'text.disabled';
-
-        return (
-          <Tooltip
-            key={node.id}
-            title={`${node.label} — ${node.state === 'completed' ? 'Completed' : node.state === 'current' ? 'In progress' : node.state === 'blocked' ? 'Action needed' : 'Pending'}${activeNow ? ' · viewing now' : ''}`}
-            arrow placement="top" enterDelay={350}
-          >
-            <Box
-              role="button" tabIndex={0}
-              onClick={() => onOpenStage?.(node.id)}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenStage?.(node.id); } }}
-              aria-label={`${node.label}${activeNow ? ' · viewing now' : ''}`}
-              aria-pressed={activeNow}
-              sx={{
-                flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column',
-                alignItems: 'center', gap: 0.2, cursor: 'pointer', userSelect: 'none',
-                py: activeNow ? 0.2 : 0.1, px: 0.4, borderRadius: 1.25, mx: -0.25,
-                transition: 'background-color 110ms ease',
-              }}
-            >
-              <Box sx={{ width: '100%', display: 'flex', alignItems: 'center', gap: 0 }}>
-                <Box sx={{ flex: '1 1 auto', height: 2, borderRadius: 2, bgcolor: i === 0 ? 'grey.200' : lineFilled ? 'success.main' : 'grey.200', minWidth: 4 }} />
-                <Box
-                  sx={{
-                    width: 22, height: 22, borderRadius: '50%', flexShrink: 0,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: circleColor, bgcolor: circleBg,
-                    border: activeNow || node.state === 'current' ? 2 : 0,
-                    borderColor: activeNow ? 'transparent' : 'primary.main',
-                    boxShadow: activeNow ? '0 2px 8px rgba(15,118,110,0.35)' : node.state === 'current' ? '0 0 0 3px #fff, 0 0 0 5px #0f766e' : 'none',
-                    transition: 'all 110ms ease',
-                  }}
-                >
-                  {(node.state === 'completed' || activeNow) && <CheckCircleIcon sx={{ fontSize: 13 }} />}
-                  {!(node.state === 'completed' || activeNow) && (
-                    <Box component="span" sx={{ display: 'inline-flex', color: 'inherit', fontSize: 12 }}>{node.icon}</Box>
-                  )}
-                </Box>
-                <Box sx={{ flex: '1 1 auto', height: 2, borderRadius: 2, bgcolor: i === stageNodes.length - 1 ? 'grey.200' : node.state === 'completed' ? 'success.main' : 'grey.200', minWidth: 4 }} />
-              </Box>
-              <Typography noWrap sx={{ fontSize: 10, fontWeight: 700, lineHeight: 1.2, maxWidth: '100%', color: labelColor }}>{node.label}</Typography>
-            </Box>
-          </Tooltip>
-        );
-      })}
-    </Box>
-  );
-}
 
 /* ═══════════════════════════════════════════════════════════════════════
    COMPACT STUDENT HEADER — small avatar, identity, ownership, actions.
    Information first; no gradient, no oversized elements.
    ═══════════════════════════════════════════════════════════════════════ */
-function DetailHeader({ lead, onBack, onOpenLead, onAddRemark }) {
+function DetailHeader({ lead, onBack, backLabel = 'Back', onOpenLead, onAddRemark }) {
   const name = lead.studentName || M_EMPTY;
   const lc = lifecycleOf(lead);
   const tags = Array.isArray(lead?.tags) ? lead.tags : [];
@@ -257,7 +144,7 @@ function DetailHeader({ lead, onBack, onOpenLead, onAddRemark }) {
             fontSize: 12.5, fontWeight: 600, mt: 0.3, '&:hover': { color: 'text.primary', bgcolor: 'grey.50' },
           }}
         >
-          <ArrowBackIcon sx={{ fontSize: 16 }} /> Back
+          <ArrowBackIcon sx={{ fontSize: 16 }} /> {backLabel}
         </Box>
 
         {/* Small avatar — identity anchor */}
@@ -382,7 +269,7 @@ function InfoCard({ title, icon, children }) {
    Personal | Academic | Study Prefs | Lead | Counseling summary | Lifecycle.
    Read-only, highly scannable. Real fields only; '—' for unavailable.
    ═══════════════════════════════════════════════════════════════════════ */
-function OverviewPanel({ lead, interactions }) {
+function OverviewPanel({ lead, interactions, stages }) {
   const sorted = useMemo(
     () => [...interactions].sort((a, b) => new Date(b.calledAt ?? b.createdAt ?? 0) - new Date(a.calledAt ?? a.createdAt ?? 0)),
     [interactions],
@@ -406,16 +293,11 @@ function OverviewPanel({ lead, interactions }) {
   const permanentAddr = addr(lead?.permanentAddress);
   const pp = lead?.passport || {};
 
-  const steps = useMemo(() => deriveStepStates(lead), [lead]);
-  const lifecycleRows = steps
-    .filter((s) => s.id !== 'overview')
-    .map((s) => {
-      const cfg = JOURNEY.find((j) => j.id === s.id);
-      const label = cfg?.label ?? s.id;
-      const stateLabel = s.state === 'completed' ? 'Completed' : s.state === 'current' ? 'In Progress' : s.state === 'blocked' ? 'Action Needed' : 'Not Started';
-      const tone = s.state === 'completed' ? 'success' : s.state === 'current' ? 'warning' : s.state === 'blocked' ? 'error' : 'default';
-      return { id: s.id, label, stateLabel, tone };
-    });
+  const lifecycleRows = (stages || []).map((stage) => ({
+    id: stage.id, label: stage.label,
+    stateLabel: stage.state === 'attention' ? 'Action Needed' : stage.state === 'in-progress' ? 'In Progress' : STATE_LABEL[stage.state],
+    tone: stage.state === 'completed' ? 'success' : stage.state === 'in-progress' ? 'warning' : stage.state === 'attention' ? 'error' : 'default',
+  }));
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
@@ -649,6 +531,7 @@ function RemarkDialog({ open, onClose, lead, onLogged }) {
   const [remarks, setRemarks] = useState('');
   const [mentionIds, setMentionIds] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+  const dispositionIntent = useRef(null);
 
   const leadId = lead?._id ?? lead?.id;
 
@@ -656,7 +539,7 @@ function RemarkDialog({ open, onClose, lead, onLogged }) {
     if (!leadId || !dispositionId) return;
     setSubmitting(true);
     try {
-      await createInteraction({ leadId, dispositionId, remarks: remarks.trim() || undefined, mentions: mentionIds.length ? mentionIds : undefined });
+      await createInteraction({ leadId, dispositionId, remarks: remarks.trim() || undefined, mentions: mentionIds.length ? mentionIds : undefined }, dispositionIntent);
       push('Remark logged successfully', 'success');
       onLogged?.();
       setDispositionId(''); setRemarks(''); setMentionIds([]);
@@ -749,14 +632,13 @@ function StatusStat({ label, value }) {
 /* ═══════════════════════════════════════════════════════════════════════
    MAIN EXPORT
    ═══════════════════════════════════════════════════════════════════════ */
-export default function StudentDetailView({ leadId, onBack, onNavigate }) {
+export default function StudentDetailView({ leadId, onBack, backLabel, onNavigate, initialStage }) {
   const { setActiveStudent, bumpInteraction, interactionVersion } = useCounselor();
-  const { push } = useToast();
   const [lead, setLead] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [remarkOpen, setRemarkOpen] = useState(false);
-  const [activeStage, setActiveStage] = useState('overview');
+  const [activeStage, setActiveStage] = useState(() => JOURNEY.some(stage => stage.id === initialStage) ? initialStage : 'overview');
   const [interactions, setInteractions] = useState([]);
 
   const leadIdNum = lead?._id ?? lead?.id;
@@ -794,7 +676,6 @@ export default function StudentDetailView({ leadId, onBack, onNavigate }) {
     return () => { cancelled = true; };
   }, [leadIdNum, interactionVersion]);
 
-  const handleOpenStage = useCallback((stage) => setActiveStage(stage), []);
   const handleRemarkLogged = useCallback(() => { if (leadIdNum) bumpInteraction(); }, [leadIdNum, bumpInteraction]);
   const handleOpenLead = useCallback(() => {
     if (leadIdNum && onNavigate) onNavigate('workspace', { _id: leadIdNum });
@@ -810,63 +691,13 @@ export default function StudentDetailView({ leadId, onBack, onNavigate }) {
     [sortedInteractions],
   );
 
-  /* ── Profile save: PATCH /leads/:id then refresh the local copy ───── */
-  const [profileSaving, setProfileSaving] = useState(false);
-  const saveProfile = useCallback(async (payload) => {
-    if (!leadIdNum) return false;
-    setProfileSaving(true);
-    try {
-      const { data } = await client.patch(`/leads/${leadIdNum}`, payload);
-      const updated = data.data?.lead ?? data.data;
-      if (updated) { setLead(updated); setActiveStudent(updated); }
-      push('Student profile updated', 'success');
-      return true;
-    } catch (err) {
-      push(err?.response?.data?.message ?? 'Could not update profile', 'danger');
-      return false;
-    } finally { setProfileSaving(false); }
-  }, [leadIdNum, setActiveStudent, push]);
-
-  const handleLeadUpdated = useCallback(async (freshLead) => {
-    if (freshLead) { setLead(freshLead); setActiveStudent(freshLead); }
-    else if (leadIdNum) {
-      try {
-        const fetched = await fetchLeadById(leadIdNum);
-        setLead(fetched);
-        setActiveStudent(fetched);
-      } catch { /* keep current copy */ }
-    }
-  }, [leadIdNum, setActiveStudent]);
-
-  const apps = useApplications(leadIdNum, {
-    enabled: activeStage === 'shortlist' || activeStage === 'applications',
+  /* ── The journey itself: one shared implementation (see useStudentJourney) ── */
+  const onLeadChange = useCallback((next) => { setLead(next); setActiveStudent(next); }, [setActiveStudent]);
+  const journey = useStudentJourney({
+    lead, onLeadChange, stage: activeStage, onStageChange: setActiveStage,
+    renderOverview: ({ lead: current, stages }) => <OverviewPanel lead={current} interactions={sortedInteractions} stages={stages} />,
+    renderCounseling: ({ lead: current }) => <CounselingPanel lead={current} interactions={sortedInteractions} />,
   });
-
-  /* ── Active-stage MAIN content (inline, no workspace navigation) ─── */
-  const stageContent = useMemo(() => {
-    if (!lead || !leadIdNum) return null;
-    switch (activeStage) {
-      case 'counseling':
-        return <CounselingPanel lead={lead} interactions={sortedInteractions} />;
-      case 'universities':
-        return <UniversityFinderPanel lead={lead} />;
-      case 'shortlist':
-        return <ShortlistPanel lead={lead} onLeadUpdated={handleLeadUpdated} onApplicationStarted={() => apps.refetch()} />;
-      case 'applications':
-        return <ApplicationsPanel lead={lead} apps={apps} onLeadUpdated={handleLeadUpdated} />;
-      case 'registration':
-        return <JourneyRegistration lead={lead} onSave={saveProfile} saving={profileSaving} />;
-      case 'documents':
-        return <JourneyDocuments lead={lead} onSave={saveProfile} saving={profileSaving} />;
-      case 'payments':
-        return <JourneyPayments lead={lead} />;
-      case 'visa':
-        return <JourneyVisa lead={lead} onSave={saveProfile} saving={profileSaving} />;
-      case 'overview':
-      default:
-        return <OverviewPanel lead={lead} interactions={sortedInteractions} />;
-    }
-  }, [activeStage, lead, leadIdNum, saveProfile, profileSaving, bumpInteraction, handleLeadUpdated, apps, sortedInteractions]);
 
   if (loading) {
     return (
@@ -917,6 +748,7 @@ export default function StudentDetailView({ leadId, onBack, onNavigate }) {
         <DetailHeader
           lead={lead}
           onBack={onBack}
+          backLabel={backLabel}
           onOpenLead={handleOpenLead}
           onAddRemark={() => setRemarkOpen(true)}
         />
@@ -925,8 +757,8 @@ export default function StudentDetailView({ leadId, onBack, onNavigate }) {
         <StatusStrip lead={lead} interactions={sortedInteractions} />
 
         {/* ── Journey: directly below the status rail ──────────── */}
-        <Box sx={{ borderTop: 1, borderColor: 'divider', px: { xs: 1.5, md: 2.25 }, py: 0.5 }}>
-          <JourneyStepper lead={lead} active={activeStage === 'overview' ? '' : activeStage} onOpenStage={handleOpenStage} />
+        <Box sx={{ borderTop: 1, borderColor: 'divider' }}>
+          {journey.bar}
         </Box>
       </Box>
 
@@ -966,7 +798,7 @@ export default function StudentDetailView({ leadId, onBack, onNavigate }) {
               )}
             </Box>
             {/* Stage card scrollable body */}
-            <Box sx={{ flex: { xs: '1 1 auto', md: 1 }, minHeight: 0, overflowY: { xs: 'visible', md: 'auto' }, p: 1.75 }}>{stageContent}</Box>
+            <Box sx={{ flex: { xs: '1 1 auto', md: 1 }, minHeight: 0, overflowY: { xs: 'visible', md: 'auto' }, p: 1.75 }}>{journey.content}</Box>
           </Paper>
         </Box>
 

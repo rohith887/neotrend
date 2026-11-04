@@ -4,6 +4,7 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import { DataTable, SearchField, FilterSelect, StatusChip } from '../../ui/mui/index.js';
 import { useCachedFetch } from '../../context/CacheContext.jsx';
 import { fetchMyStudents } from '../../api/counselor.js';
+import QueueStudentJourney from '../journey/QueueStudentJourney.jsx';
 import { CountryLabel } from '../../utils/flag.jsx';
 
 const VISA_STATUSES = {
@@ -94,7 +95,14 @@ const columns = [
   },
 ];
 
-export default function CounselorVisaProcess({ onNavigate }) {
+export default function CounselorVisaProcess({ onNavigate, routePayload }) {
+  if (routePayload?._id) {
+    return <QueueStudentJourney leadId={routePayload._id} stage="visa" queueId="visa-process" queueLabel="Visa Process" onNavigate={onNavigate} />;
+  }
+  return <VisaQueue onNavigate={onNavigate} />;
+}
+
+function VisaQueue({ onNavigate }) {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
   const [sortKey, setSortKey] = useState('createdAt');
@@ -107,7 +115,7 @@ export default function CounselorVisaProcess({ onNavigate }) {
   const cacheKey = `counselor-visa:${search}:${visaFilter}:${page}:${pageSize}:${sortKey}:${sortDir}`;
 
   const fetcher = useCallback(async () => {
-    const params = { page: page + 1, limit: pageSize };
+    const params = { page: page + 1, limit: pageSize, area: 'visa' };
     if (search) params.search = search;
     if (visaFilter) params.visaStatus = visaFilter;
     if (sortKey) params.sort = `${sortKey}:${sortDir}`;
@@ -150,7 +158,7 @@ export default function CounselorVisaProcess({ onNavigate }) {
           sortable
           emptyTitle="No visa cases"
           emptyText="Visa process tracking will appear here once students are assigned to you."
-          onRowClick={(row) => onNavigate?.('counseling', row)}
+          onRowClick={(row) => onNavigate?.('visa-process', { _id: row._id })}
           toolbar={
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', width: '100%', pb: 1.25, borderBottom: 1, borderColor: 'divider' }}>
               <SearchField placeholder="Search by name or ref ID..." sx={{ minWidth: 220, flex: '1 1 220px' }} value={search} onChange={(e) => setSearch(e.target.value)} />

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   Box,
@@ -20,6 +20,7 @@ import SecondaryButton from '../../ui/mui/SecondaryButton.jsx';
 import SearchField from '../../ui/mui/SearchField.jsx';
 import { CountryLabel } from '../../utils/flag.jsx';
 import ApplicationDetailDialog from './ApplicationDetailDialog.jsx';
+import { fetchApplication } from '../../api/applications.js';
 
 /* ==========================================================================
    APPLICATIONS PANEL — compact, server-paginated application list inside
@@ -38,6 +39,7 @@ const APPLICATION_STATUSES = [
   'Offer Received',
   'Rejected',
   'Withdrawn',
+  'Deferred',
 ];
 
 // Quick inline follow-up per row (mirrors the detail dialog rules).
@@ -54,15 +56,26 @@ const ownerName = (o) => (o ? [o.firstName, o.lastName].filter(Boolean).join(' '
 
 const HEAD = ['University', 'Status', 'Owner', 'Created', 'Updated', 'Next Action', ''];
 
-export default function ApplicationsPanel({ lead, apps, onLeadUpdated }) {
+export default function ApplicationsPanel({ lead, apps, cycles, onLeadUpdated, editor, readOnly = false }) {
   const [viewingId, setViewingId] = useState(null);
+  const [viewing, setViewing] = useState(null);
+  const [viewError, setViewError] = useState('');
+  const [viewReload, setViewReload] = useState(0);
   const [rowBusy, setRowBusy] = useState(null);
   const [rowError, setRowError] = useState(null);
 
-  const viewing = useMemo(
-    () => apps.applications.find((a) => String(a._id) === viewingId) ?? null,
-    [apps.applications, viewingId]
-  );
+  useEffect(() => {
+    if (!viewingId) { setViewing(null); return undefined; }
+    let cancelled = false;
+    setViewError('');
+    fetchApplication(viewingId).then(application => { if (!cancelled) setViewing(application); })
+      .catch(error => { if (!cancelled) setViewError(error.response?.data?.message || 'Could not open application'); });
+    return () => { cancelled = true; };
+  }, [viewingId, viewReload]);
+  useEffect(() => {
+    const fresh = apps.applications.find(a => String(a._id) === viewingId);
+    if (fresh) setViewing(fresh);
+  }, [apps.applications, viewingId]);
 
   const runUpdate = async (applicationId, payload) => {
     setRowBusy(applicationId);
@@ -82,11 +95,16 @@ export default function ApplicationsPanel({ lead, apps, onLeadUpdated }) {
 
   return (
     <Box>
+      {!readOnly && (apps.propagationPending || apps.unresolved) && <Alert severity="warning" sx={{ mb: 1 }} action={<Button disabled={apps.mutationBusy} onClick={async () => {
+        try { await apps.retryPending?.(); await apps.refetch(); setRowError(null); }
+        catch (error) { setRowError(error.response?.data?.message || error.message); }
+      }}>Retry recovery</Button>}>Application save or related updates are pending. Check recovery before continuing.</Alert>}
+      {viewError && <Alert severity="error" action={<Button onClick={() => setViewReload(value => value + 1)}>Retry opening</Button>}>{viewError}</Alert>}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 1 }}>
         <Typography sx={{ fontSize: 11, fontWeight: 700, color: 'text.disabled', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
           Applications · {apps.total}
         </Typography>
-        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
           <SearchField
             placeholder="University…"
             value={filters.searchInput}
@@ -108,7 +126,7 @@ export default function ApplicationsPanel({ lead, apps, onLeadUpdated }) {
 
       {(apps.error || rowError) && (
         <Alert severity="warning" sx={{ mb: 1.25, fontSize: 12.5 }} action={<Button size="small" onClick={apps.refetch}>Retry</Button>}>
-          {String(apps.error?.message || apps.error) || rowError}
+          {apps.error?.message || apps.error || rowError}
         </Alert>
       )}
 
@@ -119,7 +137,7 @@ export default function ApplicationsPanel({ lead, apps, onLeadUpdated }) {
         </Box>
       ) : rows.length === 0 ? (
         <Typography sx={{ fontSize: 12.5, color: 'text.disabled', py: 2.5, textAlign: 'center' }}>
-          No applications yet. Start one from a confirmed shortlist entry in the Shortlist tab.
+          {filters.searchInput || filters.statusFilter !== 'all' ? 'No applications match these filters.' : 'No applications yet. Start one from a confirmed shortlist entry using Manage Shortlist.'}
         </Typography>
       ) : (
         <>
@@ -127,7 +145,7 @@ export default function ApplicationsPanel({ lead, apps, onLeadUpdated }) {
             <Table size="small" stickyHeader>
               <TableHead>
                 <TableRow>
-                  {HEAD.map((h, i) => (
+                  {(readOnly ? HEAD.slice(0, -1) : HEAD).map((h, i) => (
                     <TableCell key={i} sx={{ fontSize: 10.5, fontWeight: 700, color: 'text.secondary', whiteSpace: 'nowrap', py: 0.75 }}>
                       {h}
                     </TableCell>
@@ -137,7 +155,8 @@ export default function ApplicationsPanel({ lead, apps, onLeadUpdated }) {
               <TableBody>
                 {rows.map((a) => {
                   const uni = a.university ?? {};
-                  const busy = rowBusy === String(a._id);
+                  const busy = editor?.disabled || rowBusy === String(a._id);
+                  const draft = editor?.drafts[a._id];
                   const quick = QUICK_NEXT[a.status] ?? [];
                   return (
                     <TableRow key={a._id} hover sx={{ opacity: busy ? 0.6 : 1, '& td': { py: 0.75, borderBottom: 1, borderColor: 'divider' } }}>
@@ -155,7 +174,7 @@ export default function ApplicationsPanel({ lead, apps, onLeadUpdated }) {
                         </Typography>
                       </TableCell>
                       {/* Status — plain text, readable at a glance */}
-                      <TableCell sx={{ whiteSpace: 'nowrap', fontSize: 12, fontWeight: 600 }}>{a.status}</TableCell>
+                      <TableCell sx={{ whiteSpace: 'nowrap', fontSize: 12, fontWeight: 600 }}>{draft?.status || a.status}{draft && <Typography sx={{ fontSize: 11 }}>Unsaved</Typography>}{editor?.errors[a._id] && <Typography color="error" sx={{ fontSize: 11, whiteSpace: 'normal' }}>{editor.errors[a._id]}</Typography>}</TableCell>
                       {/* Owner */}
                       <TableCell sx={{ whiteSpace: 'nowrap', fontSize: 12 }}>{ownerName(a.owner)}</TableCell>
                       {/* Created / Updated */}
@@ -164,18 +183,18 @@ export default function ApplicationsPanel({ lead, apps, onLeadUpdated }) {
                       {/* Next Action */}
                       <TableCell sx={{ fontSize: 11.5, maxWidth: 160 }}>
                         <Typography noWrap title={a.nextAction || ''} sx={{ fontSize: 11.5 }}>
-                          {a.nextAction || '—'}
+                          {draft?.nextAction ?? a.nextAction ?? '—'}
                         </Typography>
                       </TableCell>
-                      {/* Actions */}
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      {/* Actions (not shown when the list is view-only) */}
+                      {!readOnly && <TableCell sx={{ whiteSpace: 'nowrap' }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                           {quick.length > 0 && (
                             <TextField
                               select
                               size="small"
-                              value=""
-                              onChange={(e) => runUpdate(a._id, { status: e.target.value })}
+                              value={draft?.status && draft.status !== a.status ? draft.status : ''}
+                              onChange={(e) => editor ? editor.editDraft(a, { status: e.target.value }) : runUpdate(a._id, { status: e.target.value })}
                               disabled={busy}
                               SelectProps={{ displayEmpty: true, sx: { fontSize: 11.5 } }}
                               sx={{ width: 108, '& .MuiInputBase-input': { pt: 0.9, pb: 0.4, fontSize: 11.5 } }}
@@ -189,13 +208,13 @@ export default function ApplicationsPanel({ lead, apps, onLeadUpdated }) {
                           <SecondaryButton
                             size="small"
                             startIcon={<VisibilityOutlinedIcon sx={{ fontSize: 13 }} />}
-                            onClick={() => setViewingId(String(a._id))}
+                            onClick={() => { setViewing(a); setViewingId(String(a._id)); }}
                             sx={{ minWidth: 0, px: 1, fontSize: 11.5 }}
                           >
                             View
                           </SecondaryButton>
                         </Box>
-                      </TableCell>
+                      </TableCell>}
                     </TableRow>
                   );
                 })}
@@ -217,17 +236,21 @@ export default function ApplicationsPanel({ lead, apps, onLeadUpdated }) {
         </>
       )}
 
-      <ApplicationDetailDialog
+      {!readOnly && <ApplicationDetailDialog
         lead={lead}
         application={viewing}
+        cycles={cycles}
         open={!!viewing}
-        onClose={() => setViewingId(null)}
+        onClose={() => { if (!apps.mutationBusy) setViewingId(null); }}
         actions={{ update: apps.update, submit: apps.submit, withdraw: apps.withdraw }}
+        editor={editor}
         onChange={({ lead: freshLead }) => {
           // Lifecycle / next-action changes from submit, offers etc.
           if (freshLead) onLeadUpdated?.(freshLead);
+          setViewReload(value => value + 1);
+          apps.refetch?.().catch?.(() => {});
         }}
-      />
+      />}
     </Box>
   );
 }

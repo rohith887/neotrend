@@ -13,6 +13,7 @@ import StudentDetailView from './StudentDetailView.jsx';
 
 const STATUS_OPTIONS = [
   { label: 'All Statuses', value: '' },
+  { label: 'Student History', value: 'history' },
   { label: 'Completed', value: 'completed' },
   { label: 'Documents Pending', value: 'documents-pending' },
   { label: 'Offer Received', value: 'offer-received' },
@@ -136,9 +137,9 @@ function JourneyCell({ row }) {
             ? <StatusChip status="Not Available" tone="neutral" variant="outlined" dot={false} sx={{ ...STAGE_CHIP_SX, opacity: 0.5 }} />
             : <StatusChip status={formatStatusLabel(row.registrationStatus)} variant="outlined" dot={false} sx={STAGE_CHIP_SX} />}
         />
+        <JourneyRow label="Applications" chip={<StatusChip status={formatStatusLabel(row.applicationStatus)} variant="outlined" dot={false} sx={STAGE_CHIP_SX} />} />
         <JourneyRow label="Documents" chip={<StatusChip status={formatStatusLabel(row.documentStatus)} variant="outlined" dot={false} sx={STAGE_CHIP_SX} />} />
         <JourneyRow label="Payments" chip={<StatusChip status={formatStatusLabel(row.paymentStatus || 'none')} tone={STATUS_TONE_MAP[row.paymentStatus || 'none'] || 'default'} variant="outlined" dot={false} sx={STAGE_CHIP_SX} />} />
-        <JourneyRow label="Applications" chip={<StatusChip status={formatStatusLabel(row.applicationStatus)} variant="outlined" dot={false} sx={STAGE_CHIP_SX} />} />
         <JourneyRow label="Visa" chip={<StatusChip status={formatStatusLabel(row.visaStatus)} variant="outlined" dot={false} sx={STAGE_CHIP_SX} />} />
       </Popover>
     </>
@@ -176,14 +177,14 @@ const columns = [
     ),
   },
   {
-    key: 'status',
+    key: 'counselorStage',
     label: 'Stage',
     sortable: true,
     width: 115,
     render: (v) => <StatusChip status={formatStatusLabel(v)} variant="outlined" dot={false} sx={STAGE_CHIP_SX} />,
   },
   {
-    // Counseling/Registration/Documents/Payments/Applications/Visa — same
+    // Counseling/Registration/Applications/Documents/Payments/Visa (journey order) — same
     // values, same render logic, moved into a popover (see JourneyCell)
     // instead of six permanently-visible columns.
     key: '_journey',
@@ -205,7 +206,7 @@ export default function CounselorMyStudents({ routePayload, onNavigate }) {
   // sorts missing/null values first, so never-called students surface at the
   // top), so the list itself reads as a priority queue instead of an
   // arbitrary order. Still fully overridable via any sortable column header.
-  const [sortKey, setSortKey] = useState('lastCallAt');
+  const [sortKey, setSortKey] = useState('');
   const [sortDir, setSortDir] = useState('asc');
 
   // ── Deep-link filter (arrived via a Counseling Queue KPI tile) ────────
@@ -224,7 +225,9 @@ export default function CounselorMyStudents({ routePayload, onNavigate }) {
   const fetchList = useCallback(async () => {
     const params = { page: page + 1, limit: pageSize };
     if (search) params.search = search;
-    if (statusFilter) params.status = statusFilter;
+    if (statusFilter && statusFilter !== 'history') params.status = statusFilter;
+    if (statusFilter === 'history') params.scope = 'history';
+    if (statusFilter === 'dropped') params.scope = 'history';
     if (journeyFilter) params.journeyStage = journeyFilter;
     if (priorityFilter) params.priority = priorityFilter;
     if (sortKey) params.sort = `${sortKey}:${sortDir}`;
@@ -295,6 +298,7 @@ export default function CounselorMyStudents({ routePayload, onNavigate }) {
     return (
       <StudentDetailView
         leadId={selectedId}
+        initialStage={routePayload?._id === selectedId ? routePayload.tab : undefined}
         key={selectedId}
         onBack={() => setSelectedId(null)}
         onNavigate={onNavigate}

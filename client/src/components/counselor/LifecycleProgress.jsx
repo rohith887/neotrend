@@ -1,7 +1,7 @@
 import { Box, Tooltip, Typography } from '@mui/material';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
-import { deriveStepStates } from '../CounselorWorkspace.jsx';
+import { deriveJourney } from '../journey/journeyModel.js';
 
 /* ═══════════════════════════════════════════════════════════════════════
    LIFECYCLE PROGRESS — compact one-row lifecycle navigator for the
@@ -13,7 +13,7 @@ import { deriveStepStates } from '../CounselorWorkspace.jsx';
 
    STATE SOURCE OF TRUTH:
      Per-stage state (completed / current / upcoming) is derived with
-     deriveStepStates(lead) — the exact same function the Counselor
+     deriveJourney(lead) — the exact same model the Counselor
      Workspace stepper uses — so the dashboard and the workspace never
      show conflicting lifecycle states. The raw `lead.<stage>Status`
      field only ADDS a richer label + picks up warning (blocked) states.
@@ -22,12 +22,12 @@ import { deriveStepStates } from '../CounselorWorkspace.jsx';
    for that student and jumps to that stage (via onOpenStage).
    ═══════════════════════════════════════════════════════════════════════ */
 
-// stage ids as handled by deriveStepStates / the workspace journey tabs
+// stage ids as handled by deriveJourney / the journey tabs
 const STAGE_ORDER = [
   { id: 'counseling',   key: 'C', stage: 'Counseling',   field: 'counselingStatus' },
   { id: 'registration', key: 'R', stage: 'Registration', field: 'registrationStatus' },
-  { id: 'documents',    key: 'D', stage: 'Documents',    field: 'documentStatus' },
   { id: 'applications', key: 'A', stage: 'Applications', field: 'applicationStatus' },
+  { id: 'documents',    key: 'D', stage: 'Documents',    field: 'documentStatus' },
   { id: 'visa',         key: 'V', stage: 'Visa',         field: 'visaStatus' },
 ];
 
@@ -68,9 +68,9 @@ export default function LifecycleProgress({ lead, onOpenStage, sx }) {
     return <Typography sx={{ fontSize: 12, color: 'text.disabled' }}>—</Typography>;
   }
 
-  // Same canonical derivation as the Counselor Workspace stepper.
-  const stepStates = deriveStepStates(lead);
-  const stateById = new Map(stepStates.map((s) => [s.id, s.state]));
+  // Same journey model as the Student Journey map (state names mapped to this strip's four looks).
+  const toStrip = { completed: 'completed', 'in-progress': 'current', available: 'current', attention: 'blocked', locked: 'upcoming' };
+  const stateById = new Map(deriveJourney(lead).map((s) => [s.id, toStrip[s.state]]));
 
   return (
     <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, flexWrap: 'nowrap', ...sx }}>

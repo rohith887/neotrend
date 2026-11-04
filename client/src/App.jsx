@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext.jsx';
 import { AgentProvider } from './context/AgentContext.jsx';
 import SignIn from './pages/SignIn.jsx';
+import StudentAssessmentPage from './features/assessment/StudentAssessmentPage.jsx';
 import PublicReferralPage from './pages/PublicReferralPage.jsx';
 import PublicCommonReferralPage from './pages/PublicCommonReferralPage.jsx';
 import PublicQRReferralPage from './pages/PublicQRReferralPage.jsx';
@@ -9,6 +10,7 @@ import WhatsAppStudentForm from './pages/WhatsAppStudentForm.jsx';
 import PrivateRoute from './components/PrivateRoute.jsx';
 import Layout from './components/Layout.jsx';
 import CallNavigationGuard from './components/CallNavigationGuard.jsx';
+import CounselingRedirect from './components/journey/CounselingRedirect.jsx';
 
 function AgentLayout() {
   return (
@@ -30,6 +32,7 @@ export default function App() {
   if (!user) {
     return (
       <Routes>
+        <Route path="/student/assessment" element={<StudentAssessmentPage />} />
         <Route path="/refer" element={<PublicQRReferralPage />} />
         <Route path="/refer/emp/:userId" element={<PublicCommonReferralPage />} />
         <Route path="/refer/:referralCode" element={<PublicReferralPage />} />
@@ -41,10 +44,11 @@ export default function App() {
   }
 
   const role = user.role?.code || user.role;
-  const defaultPath = role === 'counselor' ? '/counselor/workspace' : role === 'agent' ? '/agent/dashboard' : '/dashboard';
+  const defaultPath = role === 'student' ? '/student/assessment' : role === 'counselor' ? '/counselor/workspace' : role === 'agent' ? '/agent/dashboard' : '/dashboard';
 
   return (
     <Routes>
+      <Route path="/student/assessment" element={<StudentAssessmentPage />} />
       <Route path="/refer" element={<PublicQRReferralPage />} />
       <Route path="/refer/emp/:userId" element={<PublicCommonReferralPage />} />
       <Route path="/refer/:referralCode" element={<PublicReferralPage />} />
@@ -71,13 +75,15 @@ export default function App() {
         <Route path="alerts" element={null} />
       </Route>
 
+      {/* The old Counseling page is gone: bookmarks land in the shared student journey. */}
+      <Route path="/counselor/counseling" element={<CounselingRedirect />} />
+
       {/* Counselor routes */}
       <Route path="/counselor" element={<PrivateRoute roles={['counselor']}><Layout /></PrivateRoute>}>
         <Route path="workspace" element={null} />
         <Route path="alerts" element={null} />
         <Route path="students" element={null} />
         <Route path="follow-ups" element={null} />
-        <Route path="counseling" element={null} />
         <Route path="applications" element={null} />
         <Route path="registration" element={null} />
         <Route path="documents" element={null} />

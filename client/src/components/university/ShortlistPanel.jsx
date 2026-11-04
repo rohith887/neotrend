@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -17,6 +17,7 @@ import PrimaryButton from '../../ui/mui/PrimaryButton.jsx';
 import SecondaryButton from '../../ui/mui/SecondaryButton.jsx';
 import { useShortlist } from '../../hooks/useShortlist.js';
 import { createApplication } from '../../api/applications.js';
+import { useStudyCycles } from '../../hooks/useStudyCycles.js';
 
 /* ==========================================================================
    SHORTLIST PANEL — the student's university shortlist inside Student 360.
@@ -37,8 +38,9 @@ const authorName = (note) => {
   return [a.firstName, a.lastName].filter(Boolean).join(' ');
 };
 
-export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStarted }) {
+export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStarted, disabled = false, onMutationStateChange, readOnly = false }) {
   const shortlist = useShortlist(lead?._id);
+  const cycles = useStudyCycles(lead?._id);
 
   const [busyId, setBusyId] = useState(null);
   const [rowError, setRowError] = useState(null);
@@ -48,6 +50,7 @@ export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStart
   const [noteText, setNoteText] = useState('');
 
   const run = async (universityId, fn) => {
+    if (disabled) return;
     setBusyId(universityId);
     setRowError(null);
     try {
@@ -87,6 +90,7 @@ export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStart
   };
 
   const handleConfirmAll = async () => {
+    if (disabled) return;
     setConfirming(true);
     setRowError(null);
     try {
@@ -104,40 +108,80 @@ export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStart
   const confirmable = shortlist.pendingCount > 0;
 
   /* ── Start Application (confirmed entries only) ──────────────── */
+  const createReceipt = useRef(null);
+  const createInFlight = useRef(false);
   const [startEntry, setStartEntry] = useState(null);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(null);
   const [startResult, setStartResult] = useState(null);
+  const [startWarning, setStartWarning] = useState('');
+  const [createUnresolved, setCreateUnresolved] = useState(false);
+  // Study-cycle identity for the new application (used only when the feature is on).
+  const [details, setDetails] = useState({ cycleId: '', programme: '', campus: '', term: '', year: '', override: '' });
+  const chosenCycle = cycles.openCycles.find(c => c._id === details.cycleId);
+  const intakeMismatch = Boolean(chosenCycle && details.term && details.year &&
+    (chosenCycle.target.term.trim().toLowerCase() !== details.term.trim().toLowerCase() || Number(chosenCycle.target.year) !== Number(details.year)));
+  const pickCycle = (cycleId) => {
+    const c = cycles.openCycles.find(x => x._id === cycleId);
+    setDetails(previous => ({ ...previous, cycleId, term: c?.target.term || previous.term, year: String(c?.target.year || previous.year) }));
+  };
+  const detailsInvalid = cycles.enabled && (!details.cycleId || details.programme.trim().length < 2 || !details.campus.trim() ||
+    !details.term.trim() || !details.year || (intakeMismatch && details.override.trim().length < 5));
+  const notify = useRef(onMutationStateChange);
+  notify.current = onMutationStateChange;
+  useEffect(() => { notify.current?.({ busy: starting || confirming || Boolean(busyId), unresolved: createUnresolved }); }, [starting, confirming, busyId, createUnresolved]);
 
   const openStartApplication = (entry) => {
+    if (disabled) return;
+    if (createUnresolved && createReceipt.current?.entry !== entry._id) {
+      setRowError('Resolve the previous application creation before starting another.'); return;
+    }
+    if (createReceipt.current?.entry !== entry._id) createReceipt.current = { entry: entry._id, key: crypto.randomUUID() };
     setStartEntry(entry);
     setStartError(null);
     setStartResult(null);
+    const first = cycles.openCycles[0];
+    setDetails({ cycleId: first?._id || '', programme: '', campus: '', term: first?.target.term || '', year: first ? String(first.target.year) : '', override: '' });
   };
 
   const handleStartApplication = async () => {
-    if (!startEntry) return;
+    if (!startEntry || createInFlight.current || disabled) return;
+    createInFlight.current = true;
     setStarting(true);
     setStartError(null);
     try {
-      const result = await createApplication(lead._id, startEntry._id);
+      const payload = cycles.enabled ? { cycleId: details.cycleId, programme: details.programme, campus: details.campus,
+        intake: { term: details.term, year: Number(details.year) }, ...(intakeMismatch ? { intakeOverride: { reason: details.override } } : {}) } : {};
+      // One key per distinct payload: editing the details before a retry must not reuse a stored receipt.
+      const signature = JSON.stringify(payload);
+      if (createReceipt.current.signature !== signature && !createUnresolved) createReceipt.current = { entry: startEntry._id, key: crypto.randomUUID(), signature };
+      createReceipt.current.signature = signature;
+      const result = await createApplication(lead._id, startEntry._id, createReceipt.current.key, payload);
       setStartResult(result?.application ?? null);
+      setStartWarning(result?.warning?.message || '');
+      const pending = result?.propagation?.status === 'pending';
+      setCreateUnresolved(pending);
+      setStartError(pending ? 'Application saved; mirror, history or task propagation was pending. Retry recovery.' : null);
+      if (!pending) createReceipt.current = null;
       if (result?.lead) onLeadUpdated?.(result.lead); // lifecycle advanced to APPLICATION
       shortlist.refetch();
       onApplicationStarted?.(); // refresh the workspace applications cache
     } catch (err) {
+      setCreateUnresolved(!err.response || err.response.status >= 500 || ['IDEMPOTENCY_IN_PROGRESS', 'IDEMPOTENCY_PREVIOUS_PENDING'].includes(err.response?.data?.code));
       setStartError(err?.response?.data?.message || err?.message || 'Could not start the application');
     } finally {
+      createInFlight.current = false;
       setStarting(false);
     }
   };
 
   return (
-    <Box>
+    <Box component="fieldset" disabled={disabled} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
         <Typography sx={{ fontSize: 11, fontWeight: 700, color: 'text.disabled', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
           Shortlist · {shortlist.activeEntries.length}
         </Typography>
+{!readOnly && (<>
         <PrimaryButton
           size="small"
           disabled={!confirmable || confirming}
@@ -147,6 +191,7 @@ export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStart
         >
           Confirm Shortlist
         </PrimaryButton>
+</>)}
       </Box>
 
       {(rowError || shortlist.error) && (
@@ -190,6 +235,9 @@ export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStart
                       Added {fmtDate(entry.createdAt)} · {[uni.country?.name, uni.city].filter(Boolean).join(' · ') || ''}
                     </Typography>
                   </Box>
+                  {readOnly ? (
+                    <Typography sx={{ fontSize: 12, color: 'text.secondary', flexShrink: 0 }}>{entry.priority || 'Medium'} priority · {entry.status}</Typography>
+                  ) : (
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0 }}>
                     {entry.status === 'Confirmed' && (
                       <PrimaryButton
@@ -206,7 +254,7 @@ export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStart
                       label="Priority"
                       value={entry.priority || 'Medium'}
                       onChange={(e) => handlePriorityChange(entry, e.target.value)}
-                      disabled={busy}
+                      disabled={busy || disabled}
                       SelectProps={{ sx: { fontSize: 12 } }}
                       InputLabelProps={{ shrink: true, sx: { fontSize: 10.5 } }}
                       sx={{ width: 96, '& .MuiInputBase-input': { pt: 1.4, pb: 0.5, fontSize: 12 } }}
@@ -221,7 +269,7 @@ export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStart
                       label="Status"
                       value={entry.status}
                       onChange={(e) => handleStatusChange(entry, e.target.value)}
-                      disabled={busy}
+                      disabled={busy || disabled}
                       SelectProps={{ sx: { fontSize: 12 } }}
                       InputLabelProps={{ shrink: true, sx: { fontSize: 10.5 } }}
                       sx={{ width: 116, '& .MuiInputBase-input': { pt: 1.4, pb: 0.5, fontSize: 12 } }}
@@ -250,6 +298,7 @@ export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStart
                       Remove
                     </Button>
                   </Box>
+                  )}
                 </Box>
 
                 {/* Notes history — plain text lines */}
@@ -308,7 +357,10 @@ export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStart
             <Typography sx={{ fontSize: 13, lineHeight: 1.6 }}>
               Application created for <Box component="strong" sx={{ fontWeight: 700 }}>{startEntry?.university?.institutionName}</Box>.
             </Typography>
+            {startWarning && <Alert severity="info" sx={{ mt: 1, fontSize: 12.5 }}>{startWarning}</Alert>}
+            {startError && <Alert severity="warning">{startError}</Alert>}
             <DialogActions sx={{ px: 0, pt: 2 }}>
+              {createUnresolved && <PrimaryButton size="small" loading={starting} onClick={handleStartApplication}>Retry recovery</PrimaryButton>}
               <PrimaryButton size="small" onClick={() => setStartEntry(null)}>Done</PrimaryButton>
             </DialogActions>
           </>
@@ -327,6 +379,20 @@ export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStart
                 </Box>
               ))}
             </Box>
+            {cycles.enabled && (cycles.openCycles.length === 0 ? (
+              <Alert severity="info" sx={{ fontSize: 12.5, mb: 1.5 }}>Create an open study cycle for this student first (Study cycles, above).</Alert>
+            ) : (
+              <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.25, pb: 1.5 }}>
+                <TextField select size="small" label="Study cycle" value={details.cycleId} onChange={e => pickCycle(e.target.value)} sx={{ gridColumn: '1 / -1' }}>
+                  {cycles.openCycles.map(c => <MenuItem key={c._id} value={c._id}>{`${c.label ? `${c.label} · ` : ''}${c.target.term} ${c.target.year}`}</MenuItem>)}
+                </TextField>
+                <TextField size="small" label="Programme" value={details.programme} onChange={e => setDetails({ ...details, programme: e.target.value })} />
+                <TextField size="small" label="Campus" value={details.campus} onChange={e => setDetails({ ...details, campus: e.target.value })} />
+                <TextField size="small" label="Intake" value={details.term} onChange={e => setDetails({ ...details, term: e.target.value })} />
+                <TextField size="small" label="Year" type="number" value={details.year} onChange={e => setDetails({ ...details, year: e.target.value })} />
+                {intakeMismatch && <TextField size="small" label="This intake differs from the cycle target. Why?" value={details.override} onChange={e => setDetails({ ...details, override: e.target.value })} sx={{ gridColumn: '1 / -1' }} />}
+              </Box>
+            ))}
             <Typography sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.6 }}>
               The application starts in <strong>Draft</strong> status and the student&apos;s
               journey moves to the application stage. University details come from the
@@ -339,7 +405,7 @@ export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStart
               <SecondaryButton size="small" disabled={starting} onClick={() => setStartEntry(null)}>
                 Cancel
               </SecondaryButton>
-              <PrimaryButton size="small" loading={starting} onClick={handleStartApplication}>
+              <PrimaryButton size="small" loading={starting} disabled={detailsInvalid || (cycles.enabled && cycles.openCycles.length === 0)} onClick={handleStartApplication}>
                 Create Application
               </PrimaryButton>
             </DialogActions>

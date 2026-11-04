@@ -4,6 +4,7 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import { AppDialog, AppIconButton, DataTable, FilterSelect, SearchField, StatusChip } from '../../ui/mui/index.js';
 import { useCachedFetch } from '../../context/CacheContext.jsx';
+import QueueStudentJourney from '../journey/QueueStudentJourney.jsx';
 import { fetchPayments, fetchPaymentSummary, fetchPayment } from '../../api/payments.js';
 
 const STATUS_LABELS = {
@@ -159,7 +160,14 @@ const columns = [
   },
 ];
 
-export default function CounselorPayments() {
+export default function CounselorPayments({ routePayload, onNavigate }) {
+  if (routePayload?._id) {
+    return <QueueStudentJourney leadId={routePayload._id} stage="payments" queueId="payments" queueLabel="Payments" onNavigate={onNavigate} />;
+  }
+  return <PaymentQueue onNavigate={onNavigate} />;
+}
+
+function PaymentQueue({ onNavigate }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -329,6 +337,7 @@ export default function CounselorPayments() {
             emptyText={filtering ? 'Try changing or clearing your filters.' : 'Payments will appear here once payment records are created.'}
             emptyCellSx={{ py: 5 }}
             renderActions={renderActions}
+            onRowClick={row => onNavigate?.('payments', { _id: String(row.lead?._id || row.lead) })}
             toolbar={
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', width: '100%', py: 1.25, px: 1.5, borderBottom: 1, borderColor: 'divider', bgcolor: 'grey.50' }}>
                 <SearchField placeholder="Search by student or ref ID..." sx={{ flex: '1 1 240px', maxWidth: 480, minWidth: 210 }} value={search} onChange={(e) => setSearch(e.target.value)} />

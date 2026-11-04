@@ -1,13 +1,14 @@
 import { useCallback, useState } from 'react';
-import { Box, Skeleton, Typography } from '@mui/material';
+import { Box, Button, Link, Skeleton, Typography } from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
 import InventoryIcon from '@mui/icons-material/Inventory';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import PageHeader from '../../ui/PageHeader.jsx';
-import KpiStrip from '../../ui/KpiStrip.jsx';
 import { AppCard, DataTable, SearchField, StatusChip } from '../../ui/mui/index.js';
 import { useCachedFetch } from '../../context/CacheContext.jsx';
 import { CountryLabel } from '../../utils/flag.jsx';
 import { fetchMyStudents } from '../../api/counselor.js';
+import QueueStudentJourney from '../journey/QueueStudentJourney.jsx';
 
 const APP_STATUSES = {
   'not-started': 'Not Started',
@@ -25,12 +26,16 @@ const columns = [
     label: 'Student',
     sortable: true,
     strong: true,
-    render: (v) => (
+    render: (v, row) => (
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
         <Box sx={{ width: 26, height: 26, borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10.5, fontWeight: 700, bgcolor: 'primary.soft', color: 'primary.main' }}>
           {String(v || '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')}
         </Box>
-        <Box sx={{ fontSize: 13, fontWeight: 600 }}>{v}</Box>
+        <Link component={RouterLink} to={`/counselor/applications?student=${encodeURIComponent(row._id)}`}
+          state={{ _id: row._id }} underline="always"
+          sx={{ fontSize: 13, fontWeight: 600, overflowWrap: 'anywhere' }}>
+          {v}
+        </Link>
       </Box>
     ),
   },
@@ -51,29 +56,23 @@ const columns = [
   { key: 'status', label: 'Lead Status', sortable: true },
 ];
 
-export default function CounselorApplications() {
+export default function CounselorApplications({ onNavigate, routePayload }) {
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
 
   const fetcher = useCallback(async () => {
-    const data = await fetchMyStudents();
-    return data?.students || [];
-  }, []);
+    const data = await fetchMyStudents({ area: 'applications', search, page: page + 1, limit: pageSize });
+    return data;
+  }, [search, page, pageSize]);
 
-  const { data: allRows, error, loading } = useCachedFetch('counselor-applications', fetcher, { refetchInterval: 30000 });
+  const { data: allRows, error, loading, refetch } = useCachedFetch(`counselor-applications:${search}:${page}:${pageSize}`, fetcher, { refetchInterval: 30000 });
 
-  const rows = (allRows ?? []).filter((r) => {
-    if (search) {
-      const q = search.toLowerCase();
-      if (!String(r.studentName || '').toLowerCase().includes(q) && !String(r.referenceId || '').toLowerCase().includes(q)) return false;
-    }
-    return true;
-  });
+  const rows = allRows?.students ?? [];
 
-  const draftCount = rows.filter((r) => r.applicationStatus === 'draft').length;
-  const submittedCount = rows.filter((r) => r.applicationStatus === 'submitted').length;
-  const reviewCount = rows.filter((r) => r.applicationStatus === 'under-review').length;
-  const offerCount = rows.filter((r) => r.applicationStatus === 'offer-received').length;
-  const rejectedCount = rows.filter((r) => r.applicationStatus === 'rejected').length;
+  if (routePayload?._id) {
+    return <QueueStudentJourney leadId={routePayload._id} stage="applications" queueId="applications" queueLabel="Applications" onNavigate={onNavigate} />;
+  }
 
   return (
     <Box>
@@ -82,27 +81,13 @@ export default function CounselorApplications() {
       {error && (
         <Box sx={{ mb: 2, p: 1.5, border: 1, borderColor: 'error.light', borderRadius: 1, display: 'flex', alignItems: 'center', gap: 1, bgcolor: 'error.soft' }}>
           <ErrorOutlineIcon sx={{ fontSize: 18, color: 'error.main' }} />
-          <Typography sx={{ fontSize: 13, color: 'error.main' }}>{error}</Typography>
+          <Typography sx={{ fontSize: 13, color: 'error.main' }}>{error}</Typography><Button onClick={() => refetch().catch(() => {})}>Retry</Button>
         </Box>
       )}
 
-      <KpiStrip
-        items={[
-          { icon: InventoryIcon, label: 'Total', value: rows.length, tone: 'primary' },
-          { icon: InventoryIcon, label: 'Draft', value: draftCount, tone: 'info' },
-          { icon: InventoryIcon, label: 'Submitted', value: submittedCount, tone: 'warning' },
-          { icon: InventoryIcon, label: 'Under Review', value: reviewCount, tone: 'info' },
-          { icon: InventoryIcon, label: 'Offers', value: offerCount, tone: 'success' },
-          { icon: InventoryIcon, label: 'Rejected', value: rejectedCount, tone: 'danger' },
-        ]}
-        compact
-        ariaLabel="Application metrics"
-        sx={{ mb: 2 }}
-      />
-
       <AppCard
         title="Application Tracker"
-        subtitle="All university applications across your caseload"
+        subtitle="View student applications and continue with document collection."
         icon={<InventoryIcon sx={{ fontSize: 16, color: 'primary.main' }} />}
         contentSx={{ p: 0 }}
       >
@@ -110,17 +95,27 @@ export default function CounselorApplications() {
           <Box sx={{ p: 3 }}>{[1, 2, 3, 4, 5].map((i) => <Skeleton key={i} height={40} sx={{ mb: 0.5 }} />)}</Box>
         ) : (
           <DataTable
-            columns={columns}
+            columns={[...columns, { key: 'open', label: 'Action', render: (_, row) => (
+              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                <Button size="small" disabled={!onNavigate}
+                  aria-label={`Open applications for ${row.studentName || row.referenceId || 'student'}`}
+                  onClick={() => onNavigate('applications', { _id: row._id })}>
+                  Open applications
+                </Button>
+              </Box>
+            ) }]}
             data={rows}
+          controlledPage={page} controlledPageSize={pageSize} totalCount={allRows?.total || 0}
+          onPageChange={(_, next) => setPage(next)} onPageSizeChange={size => { setPageSize(size); setPage(0); }}
             keyField="_id"
             dense
             initialPageSize={25}
             pageSizeOptions={[10, 25, 50]}
             emptyTitle="No applications yet"
-            emptyText="University applications will appear here once students are assigned to you."
+            emptyText="Complete counseling and start registration to enter this workflow. Create university applications explicitly from the student's confirmed shortlist."
             toolbar={
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', width: '100%' }}>
-                <SearchField placeholder="Search by student or reference ID..." fullWidth sx={{ minWidth: 280 }} value={search} onChange={(e) => setSearch(e.target.value)} />
+                <SearchField placeholder="Search by student or reference ID..." fullWidth sx={{ minWidth: 0 }} value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} />
               </Box>
             }
             containerSx={{ maxHeight: 480 }}
