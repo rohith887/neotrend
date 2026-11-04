@@ -1,5 +1,6 @@
 const TOKEN_KEY = 'tasa_token';
 const USER_KEY = 'tasa_user';
+export const COUNSELOR_WORKSPACE_STUDENT_KEY = 'tasa:counselorWorkspaceStudent';
 
 export const setToken = (token, remember) => {
   localStorage.removeItem(TOKEN_KEY);
@@ -24,4 +25,5 @@ export const clearAuth = () => {
   localStorage.removeItem(TOKEN_KEY);
   sessionStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  sessionStorage.removeItem(COUNSELOR_WORKSPACE_STUDENT_KEY);
 };

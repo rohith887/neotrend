@@ -1,6 +1,6 @@
 import { keyframes } from '@emotion/react';
-import { forwardRef, useEffect, useImperativeHandle, useState } from 'react';
-import { Alert, Box, Divider, LinearProgress, TextField, Typography } from '@mui/material';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { Alert, Box, Button, Checkbox, Divider, FormControlLabel, LinearProgress, TextField, Typography } from '@mui/material';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import CallMadeIcon from '@mui/icons-material/CallMade';
 import ChatBubbleIcon from '@mui/icons-material/ChatBubble';
@@ -13,76 +13,25 @@ import { useToast } from '../context/ToastContext.jsx';
 import { profileCompleteOf, REQUIRED_PROFILE_FIELDS } from '../utils/leadProfile.js';
 import MentionInput from './MentionInput.jsx';
 
-// ─────────────────────────────────────────────────────────────────
-// Adaptive disposition form — 4 core dispositions.
-// Each disposition renders ONLY the fields it needs:
-//   Interested      → Priority (P1/P2/P3) + optional Remarks
-//   Callback        → Date only + optional Remarks (a default time is
-//                     sent internally so the backend payload is unchanged)
-//   RNR             → Date only + optional Remarks (a default time is
-//                     sent internally so the backend payload is unchanged)
-//   Not Interested  → Reason (+ Other Reason) + mandatory Remarks
-//   Drop Lead       → mandatory Remarks (the drop reason)
-//   Switched Off / Not Reachable → normal disposition, optional Remarks
-//
-// The API/backend contract is unchanged: priority rides in the
-// interestLevel payload key, callback date/time in callbackDate/
-// callbackTime, and the Not Interested reason is folded into the
-// remarks payload (the backend has no dedicated reason field).
-// ─────────────────────────────────────────────────────────────────
-const CORE = new Set(['Interested', 'Callback', 'RNR', 'Not Interested', 'Drop Lead', 'Switched Off / Not Reachable']);
+// The server supplies the ordered Agent catalog and its field requirements.
+// Qualification is an independent opt-in decision, never implied by an outcome.
+const businessClock = (timezone = 'Asia/Kolkata') => new Intl.DateTimeFormat('sv-SE', {
+  timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+}).format(new Date());
 
-// Default time used for RNR submissions (no Time field in the UI).
-const RNR_DEFAULT_TIME = '09:00';
+// TEMPORARY: keep in sync with CONNECTED_CALL_EVIDENCE_REQUIRED in
+// server/src/services/interaction.service.js. Set this to true once the dialer
+// provides answered-call evidence; the backend remains the enforcement point.
+const CONNECTED_CALL_EVIDENCE_REQUIRED = false;
 
 const fadeIn = keyframes({
   from: { opacity: 0, transform: 'translateY(-3px)' },
   to: { opacity: 1, transform: 'none' },
 });
 
-// Field config per disposition NAME (as stored in the DB / API):
-//   priority  — show Priority (P1/P2/P3) dropdown
-//   schedule  — show the Date block
-//   time      — additionally show the Time field (Date-only when false)
-//   reason    — show rejection Reason dropdown (+ Other Reason)
-//   remarksReq— Remarks is required
-//
-// NOTE: whether the mandatory student profile must be complete is a
-// per-disposition business rule owned by the backend disposition record
-// (requiresProfile, exposed via the dispositions API) — NOT duplicated here.
-// It is enforced in formReady + handleSubmit below and on the server.
-const DISP_CONFIG = {
-  'Interested':     { priority: true,  schedule: false, time: true,  reason: false, remarksReq: false },
-  'Callback':       { priority: false, schedule: true,  time: false, reason: false, remarksReq: false },
-  'RNR':            { priority: false, schedule: true,  time: false, reason: false, remarksReq: false },
-  'Not Interested': { priority: false, schedule: false, time: true,  reason: true,  remarksReq: true },
-  'Drop Lead':      { priority: false, schedule: false, time: false, reason: false, remarksReq: true },
-  'Switched Off / Not Reachable': { priority: false, schedule: false, time: false, reason: false, remarksReq: false },
-};
-
-const DEFAULT_CFG = { priority: false, schedule: false, time: true, reason: false, remarksReq: false };
-
-// Section title/icon for the schedule (Date + Time) block.
-const SCHEDULE_TITLE = {
-  'Callback': { icon: <CalendarMonthIcon sx={{ fontSize: 13 }} />, title: 'Schedule Callback' },
-  'RNR':      { icon: <CallMadeIcon sx={{ fontSize: 13 }} />, title: 'Next Call Attempt' },
-};
-
-// Rejection reasons (Not Interested).
-const REASONS = [
-  'Cost',
-  'Already Joined',
-  'No Plans to Study',
-  'Parent Rejected',
-  'Not Eligible',
-  'Language Barrier',
-  'Duplicate Lead',
-  'Wrong Number',
-  'Other',
-];
-
-// ── Blank form state ──────────────────────────────────────────────
 const blank = () => ({
+  qualifyForCounselor: false,
+  applicationId: '',
   dispositionId:   '',
   dispositionName: '',
   interestLevel:   '',
@@ -142,77 +91,29 @@ const FormSection = ({ icon, title, optional = false }) => (
 // ── Build clean submission payload ────────────────────────────────
 // API contract unchanged — only maps the visible fields into the
 // payload keys the backend already accepts.
-const buildPayload = (form, cfg) => {
-  const payload = {
-    dispositionId:   form.dispositionId,
-    dispositionName: form.dispositionName,
-  };
-
-  if (cfg.priority && form.interestLevel)
-    payload.interestLevel = form.interestLevel;
-
-  if (cfg.schedule) {
-    const time = cfg.time ? form.callbackTime : RNR_DEFAULT_TIME;
-    payload.callbackDate = form.callbackDate;
-    payload.callbackTime = time;
-    if (form.callbackDate && time)
-      payload.callbackDateTime = `${form.callbackDate}T${time}:00`;
-  }
-
-  if (cfg.reason) {
-    let reasonText = form.reason;
-    if (reasonText === 'Other' && form.otherReason.trim())
-      reasonText = `Other — ${form.otherReason.trim()}`;
-    const notes = form.remarks.trim();
-    payload.remarks = [reasonText ? `Reason: ${reasonText}` : '', notes].filter(Boolean).join('\n');
-  } else if (form.remarks.trim()) {
-    payload.remarks = form.remarks.trim();
-  }
-
-  // @mentions resolved by the autocomplete into real user ids (kept distinct
-  // from the remarks text — the text is the display, the ids form the link).
-  if (Array.isArray(form.mentions) && form.mentions.length)
-    payload.mentions = form.mentions;
-
-  return payload;
-};
+const buildPayload = (form, cfg) => ({
+  catalog: 'agent', dispositionId: form.dispositionId, dispositionName: form.dispositionName,
+  ...(cfg.priority ? { qualifyForCounselor: true, interestLevel: form.interestLevel } : {}),
+  ...(cfg.schedule ? { callbackDate: form.callbackDate, callbackTime: form.callbackTime } : {}),
+  ...(cfg.applicationContext && form.applicationId ? { applicationId: form.applicationId } : {}),
+  ...(form.remarks.trim() ? { remarks: form.remarks.trim() } : {}),
+  ...(form.mentions.length ? { mentions: form.mentions } : {}),
+});
 
 // ── Validation ────────────────────────────────────────────────────
-const validate = (form, cfg) => {
-  const e = {};
-
-  if (!form.dispositionId) { e.dispositionId = 'Required'; }
-
-  if (!cfg) return e;
-
-  if (cfg.priority && !form.interestLevel)
-    e.interestLevel = 'Required';
-
-  if (cfg.schedule) {
-    if (!form.callbackDate) e.callbackDate = 'Required';
-    if (cfg.time && !form.callbackTime) e.callbackTime = 'Required';
-
-    if (form.callbackDate) {
-      // Date-only dispositions (RNR) validate against end-of-day so
-      // "today" always remains a valid next-call date.
-      const time = cfg.time ? form.callbackTime : '23:59';
-      const dt = new Date(`${form.callbackDate}T${time}:00`);
-      if (dt < new Date()) e.callbackDate = 'Callback date/time cannot be in the past';
+const validate = (form, cfg, timezone) => {
+  const errors = {};
+  if (!form.dispositionId) errors.dispositionId = 'Required';
+  if (cfg?.priority && !form.interestLevel) errors.interestLevel = 'Required';
+  if (cfg?.schedule) {
+    if (!form.callbackDate) errors.callbackDate = 'Required';
+    if (!form.callbackTime) errors.callbackTime = 'Required';
+    if (form.callbackDate && form.callbackTime && `${form.callbackDate} ${form.callbackTime}` <= businessClock(timezone)) {
+      errors.callbackDate = 'Callback date/time cannot be in the past';
     }
   }
-
-  if (cfg.reason) {
-    if (!form.reason) e.reason = 'Required';
-    if (form.reason === 'Other' && !form.otherReason.trim())
-      e.otherReason = 'Required';
-  }
-
-  if (cfg.remarksReq && !form.remarks.trim())
-    e.remarks = 'Required';
-
-  return e;
+  return errors;
 };
-
 // ─────────────────────────────────────────────────────────────────
 // Component
 // ─────────────────────────────────────────────────────────────────
@@ -224,26 +125,43 @@ const DispositionForm = forwardRef(function DispositionForm({
   onFormStateChange,
   children,
 }, ref) {
-  const { submitCall, lead, callStatus, interactionVersion } = useAgent();
+  const { submitCall, lead, activeCall, callStatus, interactionVersion } = useAgent();
   const { push } = useToast();
 
-  const { dispositions, interestLevels, loading: loadingOpts, error: optsError } = useDispositions();
+  const { dispositions, interestLevels, loading: loadingOpts, error: optsError } = useDispositions('agent');
 
   const [form,       setForm]       = useState(blank());
   const [errors,     setErrors]     = useState({});
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const [applications, setApplications] = useState({ rows: [], loading: false, error: null, pages: 0 });
+  const [applicationPage, setApplicationPage] = useState(1);
+  const [applicationRetry, setApplicationRetry] = useState(0);
 
   // ── RNR limits state ────────────────────────────────────────────
   const [rnrLimits, setRnrLimits]       = useState(null);
   const [rnrLimitsLoading, setRnrLimitsLoading] = useState(false);
 
   const noLead      = !lead;
-  const coreDispositions = dispositions.filter((d) => CORE.has(d.name));
-  const selectedDisp = coreDispositions.find((d) => d.id === form.dispositionId) ?? null;
-  const cfg          = selectedDisp ? (DISP_CONFIG[selectedDisp.name] ?? DEFAULT_CFG) : null;
-  const schedule     = cfg?.schedule && selectedDisp
-    ? (SCHEDULE_TITLE[selectedDisp.name] ?? { icon: <CalendarMonthIcon sx={{ fontSize: 13 }} />, title: 'Schedule' })
-    : null;
+  const coreDispositions = dispositions;
+  const selectedDisp = dispositions.find(d => d.id === form.dispositionId) ?? null;
+  const cfg = selectedDisp ? { priority: form.qualifyForCounselor, schedule: !!selectedDisp.requiresCallback,
+    time: true, reason: false, remarksReq: false, applicationContext: !!selectedDisp.applicationContext } : null;
+  const schedule = cfg?.schedule ? { icon: <CalendarMonthIcon sx={{ fontSize: 13 }} />,
+    title: selectedDisp.code === 'CALL_BACK_REQUESTED' ? 'Schedule Callback' : 'Schedule Follow-up' } : null;
+
+  useEffect(() => { setForm(blank()); setErrors({}); setApplicationPage(1); }, [lead?._id]);
+  useEffect(() => {
+    if (!lead?._id || !cfg?.applicationContext) { setApplications({ rows: [], loading: false, error: null, pages: 0 }); return; }
+    let cancelled = false;
+    setApplications({ rows: [], loading: true, error: null, pages: 0 });
+    client.get(`/leads/${lead._id}/applications`, { params: { page: applicationPage, limit: 20 } }).then(({ data }) => {
+      if (!cancelled) setApplications({ rows: data.data?.applications || [], pages: data.data?.pages || 0, loading: false, error: null });
+    }).catch(error => {
+      if (!cancelled) setApplications({ rows: [], pages: 0, loading: false, error: error.response?.data?.message || 'Could not load applications' });
+    });
+    return () => { cancelled = true; };
+  }, [lead?._id, cfg?.applicationContext, applicationPage, applicationRetry]);
 
   // Fetch RNR limits from backend when the RNR disposition is selected. Not
   // Reachable has its own independent daily allowance, tracked server-side.
@@ -272,7 +190,7 @@ const DispositionForm = forwardRef(function DispositionForm({
   // Mandatory student-profile fields (shared with the profile panel). Whether
   // they gate submission is a per-disposition business rule read from the
   // backend disposition record (requiresProfile) — only 'Interested' sets it.
-  const profileRequired = !!selectedDisp?.requiresProfile;
+  const profileRequired = !!form.qualifyForCounselor;
   const profileComplete = profileCompleteOf(profileForm);
   const missingProfileFields = (profileForm ? REQUIRED_PROFILE_FIELDS : [])
     .filter(({ key }) => {
@@ -284,17 +202,20 @@ const DispositionForm = forwardRef(function DispositionForm({
   // Success-green submit only once the form passes live validation AND — when
   // the disposition requires it — the mandatory student profile is complete.
   // RNR is also blocked once the 3-per-day limit is hit.
-  const dispValid = Object.keys(validate(form, cfg)).length === 0;
+  const dispValid = Object.keys(validate(form, cfg, selectedDisp?.timezone)).length === 0;
   const isRnrBlocked = selectedDisp?.name === 'RNR' && !!rnrLimits?.isBlocked;
-  const formReady = !!cfg && dispValid && (!profileRequired || profileComplete) && !isRnrBlocked;
+  const connectedEvidenceReady = selectedDisp?.code !== 'CONNECTED'
+    || !CONNECTED_CALL_EVIDENCE_REQUIRED || !!activeCall?.id;
+  const formReady = !!cfg && dispValid && (!profileRequired || profileComplete) && !isRnrBlocked
+    && connectedEvidenceReady && !applications.loading && !applications.error;
 
   // ── Expose submit handler + state to parent (AgentWorkspace) ─────
   const handleSubmit = async (e) => {
     if (e?.preventDefault) e.preventDefault();
-    if (noLead || submitting) return;
+    if (noLead || submittingRef.current || !cfg || applications.loading || applications.error || !connectedEvidenceReady) return;
 
     // ── Gate 1: the disposition form must be fully valid ──────────
-    const errs = validate(form, cfg);
+    const errs = validate(form, cfg, selectedDisp?.timezone);
     if (Object.keys(errs).length) {
       setErrors(errs);
       const missingList = Object.keys(errs)
@@ -308,7 +229,7 @@ const DispositionForm = forwardRef(function DispositionForm({
       return;
     }
 
-    // ── Gate 2: mandatory student profile (only when the disposition
+    // ── Gate 2: mandatory student profile (only when the decision
     // requires it — currently 'Interested'). Callback / RNR / Not Interested
     // submit even with an incomplete profile. Mirrors the backend gate.
     if (profileRequired && !profileComplete) {
@@ -321,31 +242,37 @@ const DispositionForm = forwardRef(function DispositionForm({
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
+    let result;
+    try {
 
-    // ── Gate 2.5: RNR retry rule (server is the source of truth;
-    // this is a UX pre-check to avoid an unnecessary round-trip). ──
-    if (selectedDisp?.name === 'RNR' && lead?._id) {
-      try {
-        const { data } = await client.get(`/interactions/rnr-limits?leadId=${lead._id}`);
-        if (data.data?.isBlocked) {
-          setSubmitting(false);
-          push(data.data.reason, 'danger', 4500);
-          setRnrLimits(data.data);
-          return;
-        }
-      } catch { /* proceed — backend will enforce */ }
+      // ── Gate 2.5: RNR retry rule (server is the source of truth;
+      // this is a UX pre-check to avoid an unnecessary round-trip). ──
+      if (selectedDisp?.name === 'RNR' && lead?._id) {
+        try {
+          const { data } = await client.get(`/interactions/rnr-limits?leadId=${lead._id}`);
+          if (data.data?.isBlocked) {
+              push(data.data.reason, 'danger', 4500);
+            setRnrLimits(data.data);
+            return;
+          }
+        } catch { /* proceed — backend will enforce */ }
+      }
+
+      // Persist any pending profile edits together with the disposition.
+      if (profileDirty) {
+        const saved = await onSaveProfile?.();
+        if (!saved) return;
+      }
+
+      const payload = buildPayload(form, cfg);
+      result = await submitCall(payload);
+    } catch (error) {
+      push(error.response?.data?.message || error.message || 'Could not save disposition', 'danger');
+    } finally {
+      setSubmitting(false); submittingRef.current = false;
     }
-
-    // Persist any pending profile edits together with the disposition.
-    if (profileDirty) {
-      const saved = await onSaveProfile?.();
-      if (!saved) { setSubmitting(false); return; }
-    }
-
-    const payload = buildPayload(form, cfg);
-    const result  = await submitCall(payload);
-    setSubmitting(false);
 
     if (result?.success) {
       setForm(blank());
@@ -369,11 +296,12 @@ const DispositionForm = forwardRef(function DispositionForm({
 
   // ── Field change handler ──────────────────────────────────────
   const set = (field) => (e) => {
-    const value = e.target.value;
+    const value = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
     setErrors((prev) => ({ ...prev, [field]: undefined }));
 
     if (field === 'dispositionId') {
       const disp = dispositions.find((d) => d.id === value);
+      setApplicationPage(1);
       setForm({ ...blank(), dispositionId: value, dispositionName: disp?.name ?? '' });
       setErrors({});
       onDispositionChange?.(disp?.name ?? null);
@@ -395,7 +323,7 @@ const DispositionForm = forwardRef(function DispositionForm({
     <Box component="form" onSubmit={handleSubmit} noValidate sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
       {/* ── Form body (fills panel; only Remark History scrolls) ── */}
-      <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', px: 1.5, pt: 0.875, pb: 0.5 }}>
+      <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflowY: 'auto', px: 1.5, pt: 0.875, pb: 0.5 }}>
 
         {/* Empty-state hint */}
         {noLead && (
@@ -444,7 +372,27 @@ const DispositionForm = forwardRef(function DispositionForm({
           ))}
         </TextField>
 
-        {/* ── Priority (Interested) ─────────────────────────────── */}
+        {/* ── Priority (qualification decision) ─────────────────────────────── */}
+        {selectedDisp?.allowsQualification && <FormControlLabel
+          control={<Checkbox checked={form.qualifyForCounselor} onChange={set('qualifyForCounselor')} disabled={submitting} size="small" />}
+          label="Qualify student for counselor" sx={{ '& .MuiFormControlLabel-label': { fontSize: 12 } }}
+        />}
+        {CONNECTED_CALL_EVIDENCE_REQUIRED && selectedDisp?.code === 'CONNECTED' && !activeCall?.id && <Alert severity="info" sx={{ mb: 1 }}>Complete an answered call before recording Connected.</Alert>}
+        {cfg?.applicationContext && <Box sx={{ mb: 1 }}>
+          <TextField select fullWidth label="Application (optional)" value={form.applicationId} onChange={set('applicationId')}
+            disabled={submitting || applications.loading || !!applications.error} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+            helperText="Select the application this follow-up concerns, or keep it at student level.">
+            <option value="">Student-level follow-up</option>
+            {applications.rows.map(application => <option key={application._id} value={application._id}>{application.university?.institutionName || application._id} ? {application.status}</option>)}
+          </TextField>
+          {applications.loading && <LinearProgress />}
+          {applications.error && <Alert severity="error">{applications.error}<Button onClick={() => setApplicationRetry(v => v + 1)}>Retry applications</Button></Alert>}
+          {applications.pages > 1 && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Button disabled={applicationPage === 1 || submitting} onClick={() => { setForm(v => ({ ...v, applicationId: '' })); setApplicationPage(v => v - 1); }}>Previous applications</Button>
+            <Typography variant="caption">{applicationPage} / {applications.pages}</Typography>
+            <Button disabled={applicationPage >= applications.pages || submitting} onClick={() => { setForm(v => ({ ...v, applicationId: '' })); setApplicationPage(v => v + 1); }}>Next applications</Button>
+          </Box>}
+        </Box>}
         {cfg?.priority && (
           <Box sx={{ animation: `${fadeIn} 0.18s ease both` }}>
             <TextField
@@ -473,41 +421,51 @@ const DispositionForm = forwardRef(function DispositionForm({
           <Box sx={{ animation: `${fadeIn} 0.18s ease both` }}>
             <FormSection icon={schedule.icon} title={schedule.title} />
 
-            <Box sx={{ display: 'flex', gap: 1.5 }}>
-              <Box sx={{ flex: cfg.time ? '1 1 0' : '1 1 auto' }}>
-                <TextField
-                  type="date"
-                  label="Date"
-                  required
-                  value={form.callbackDate}
-                  onChange={set('callbackDate')}
-                  disabled={noLead || submitting}
-                  error={!!errors.callbackDate}
-                  helperText={errors.callbackDate}
-                  slotProps={{
-                    inputLabel: { shrink: true },
-                    input: { min: new Date().toISOString().slice(0, 10) },
-                  }}
-                  fullWidth
-                  sx={{ mb: 1.25 }}
-                />
-              </Box>
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: {
+                  xs: 'minmax(0, 1fr)',
+                  sm: cfg.time ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)',
+                },
+                gap: 1.5,
+                alignItems: 'start',
+                mb: 1.25,
+              }}
+            >
+              <TextField
+                type="date"
+                label="Callback Date"
+                required
+                value={form.callbackDate}
+                onChange={set('callbackDate')}
+                disabled={noLead || submitting}
+                error={!!errors.callbackDate}
+                helperText={errors.callbackDate}
+                slotProps={{
+                  inputLabel: { shrink: true },
+                  input: {
+                    min: businessClock(selectedDisp?.timezone).slice(0, 10),
+                    sx: { minWidth: 0 },
+                  },
+                }}
+                fullWidth
+                sx={{ minWidth: 0 }}
+              />
               {cfg.time && (
-                <Box sx={{ flex: '1 1 0' }}>
-                  <TextField
-                    type="time"
-                    label="Time"
-                    required
-                    value={form.callbackTime}
-                    onChange={set('callbackTime')}
-                    disabled={noLead || submitting}
-                    error={!!errors.callbackTime}
-                    helperText={errors.callbackTime}
-                    slotProps={{ inputLabel: { shrink: true } }}
-                    fullWidth
-                    sx={{ mb: 1.25 }}
-                  />
-                </Box>
+                <TextField
+                  type="time"
+                  label="Callback Time"
+                  required
+                  value={form.callbackTime}
+                  onChange={set('callbackTime')}
+                  disabled={noLead || submitting}
+                  error={!!errors.callbackTime}
+                  helperText={errors.callbackTime || selectedDisp?.timezone || 'Asia/Kolkata'}
+                  slotProps={{ inputLabel: { shrink: true }, input: { sx: { minWidth: 0 } } }}
+                  fullWidth
+                  sx={{ minWidth: 0 }}
+                />
               )}
             </Box>
           </Box>
@@ -553,46 +511,6 @@ const DispositionForm = forwardRef(function DispositionForm({
         )}
 
         {/* ── Reason (Not Interested) ────────────────────────────── */}
-        {cfg?.reason && (
-          <Box sx={{ animation: `${fadeIn} 0.18s ease both` }}>
-            <TextField
-              select
-              label="Reason"
-              required
-              value={form.reason}
-              onChange={set('reason')}
-              disabled={noLead || submitting}
-              error={!!errors.reason}
-              helperText={errors.reason}
-              slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
-              fullWidth
-              sx={{ mb: 1.25 }}
-            >
-              <option value="">Select Reason</option>
-              {REASONS.map((r) => (
-                <option key={r} value={r}>{r}</option>
-              ))}
-            </TextField>
-
-            {form.reason === 'Other' && (
-              <Box sx={{ animation: `${fadeIn} 0.18s ease both` }}>
-                <TextField
-                  label="Other Reason"
-                  required
-                  placeholder="Please specify the reason…"
-                  value={form.otherReason}
-                  onChange={set('otherReason')}
-                  disabled={noLead || submitting}
-                  error={!!errors.otherReason}
-                  helperText={errors.otherReason}
-                  fullWidth
-                  sx={{ mb: 1.25 }}
-                />
-              </Box>
-            )}
-          </Box>
-        )}
-
         {/* ── Section: Remarks / Reason for Drop ──────────────── */}
         {cfg && (
           <Box sx={{ animation: `${fadeIn} 0.18s ease both` }}>

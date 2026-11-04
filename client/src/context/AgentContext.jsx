@@ -3,7 +3,7 @@ import client from '../api/client.js';
 import { auditEvent } from '../api/audit.js';
 import { getToken } from '../api/storage.js';
 import { startClickToCall, fetchCallStatus, reportCallStatus, endClickToCall, fetchActiveCall, endActiveCall } from '../api/calls.js';
-import { fetchLeadById } from '../api/leads.js';
+import { fetchLeadById, createInteraction } from '../api/leads.js';
 import { browserPhone } from '../telephony/browserPhone.js';
 import { useToast } from './ToastContext.jsx';
 import { useCache } from './CacheContext.jsx';
@@ -110,8 +110,9 @@ export function AgentProvider({ children }) {
   const [activeCall, setActiveCall] = useState(null);
   const activeCallRef = useRef(null);
   const setActiveCallState = useCallback((value) => {
-    activeCallRef.current = value;
-    setActiveCall(value);
+    const next = typeof value === 'function' ? value(activeCallRef.current) : value;
+    activeCallRef.current = next;
+    setActiveCall(next);
   }, []);
   // Gateway status polling (provider-driven, never simulated).
   const statusPollRef = useRef(null);
@@ -129,6 +130,7 @@ export function AgentProvider({ children }) {
   // so Call Assist feedback can be opened with the lead's context BEFORE the
   // active lead is cleared below.
   const onDispositionSavedRef = useRef(null);
+  const dispositionIntent = useRef(null);
 
   const after = useCallback((ms, fn) => {
     const id = window.setTimeout(fn, ms);
@@ -206,6 +208,7 @@ export function AgentProvider({ children }) {
   }, [push]);
 
   const [fetchingLead, setFetchingLead] = useState(false);
+  const [restoringCall, setRestoringCall] = useState(true);
 
   // End the active call with the server as the source of truth, always.
   //  1) If the client still holds the call id, end that exact record.
@@ -240,6 +243,7 @@ export function AgentProvider({ children }) {
   }, [push]);
 
   const fetchCall = useCallback(async (leadId) => {
+    if (restoringCall) return null;
     if (fetchingLeadRef.current) return null;
     if (CALL_ACTIVE.has(callStatusRef.current)) {
       // Part 5/8: a still-live call must never be silently dropped. Fetching a
@@ -283,7 +287,7 @@ export function AgentProvider({ children }) {
         setFetchingLead(false);
       }
     }
-  }, [push, invalidate]);
+  }, [push, invalidate, restoringCall]);
 
   // ── Click-to-call from the browser softphone ───────────────────────────
   //
@@ -351,7 +355,7 @@ export function AgentProvider({ children }) {
   // disappears while the live record 409-blocks every Start Call.
   useEffect(() => {
     let cancelled = false;
-    if (!getToken()) return undefined;
+    if (!getToken()) { setRestoringCall(false); return undefined; }
     (async () => {
       try {
         const active = await fetchActiveCall();
@@ -391,6 +395,8 @@ export function AgentProvider({ children }) {
         startStatusPolling(active.callId);
       } catch {
         // No active call / not authed — stays idle.
+      } finally {
+        if (!cancelled) setRestoringCall(false);
       }
     })();
     return () => { cancelled = true; };
@@ -754,12 +760,12 @@ export function AgentProvider({ children }) {
     reportedStatusRef.current = null;
     const activeCallId = activeCallRef.current?.id || null;
     try {
-      const { data } = await client.post('/interactions', {
+      await createInteraction({
         leadId: lead._id,
         durationSec: callDurationRef.current || 0,
         callId: activeCallId || undefined,
         ...formData,
-      });
+      }, dispositionIntent);
       // The interaction is persisted on the server. The active lead must be
       // cleared IMMEDIATELY (same flow as the successful save) — never via a
       // delayed timer — so every consumer re-renders with no lead: the
@@ -813,6 +819,7 @@ export function AgentProvider({ children }) {
       resetCallStatus,
       fetchCall,
       fetchingLead,
+      restoringCall,
       submitCall,
       setOnDispositionSaved,
       // Dev-only diagnostic surface: the real in-flight flags behind callStatus,
@@ -841,6 +848,7 @@ export function AgentProvider({ children }) {
       resetCallStatus,
       fetchCall,
       fetchingLead,
+      restoringCall,
       submitCall,
       setOnDispositionSaved,
     ]
@@ -878,6 +886,7 @@ export const useAgent = () => {
       resetCallStatus() {},
       fetchCall: async () => undefined,
       fetchingLead: false,
+      restoringCall: false,
       submitCall: async () => ({ success: false }),
       setOnDispositionSaved() {},
       breakModalOpen: false,

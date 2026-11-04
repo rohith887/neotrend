@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useState } from 'react';
-import { Box, Typography } from '@mui/material';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Alert, Box, ButtonBase, Collapse, Skeleton, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography, useMediaQuery } from '@mui/material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ContactsIcon from '@mui/icons-material/Contacts';
 import ForumIcon from '@mui/icons-material/Forum';
 import HowToRegIcon from '@mui/icons-material/HowToReg';
@@ -18,7 +19,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined';
 import { fetchCounselorDashboard } from '../../api/counselor.js';
 import { fetchReport } from '../../api/dashboard.js';
 import { fetchMyTasks, updateMyTaskStatus } from '../../api/tasks.js';
-import { useCachedFetch } from '../../context/CacheContext.jsx';
+import { useCache, useCachedFetch } from '../../context/CacheContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import StatusChip from '../../ui/mui/StatusChip.jsx';
 import PrimaryButton from '../../ui/mui/PrimaryButton.jsx';
@@ -40,7 +41,7 @@ import PerformanceSummaryTable from '../dashboard/PerformanceSummaryTable.jsx';
    below) are informational only rather than linking to a filter that could
    silently show a different set than the number promised.
 
-   Data sources (all pre-existing, no new backend work):
+   Data sources (existing endpoints):
      GET /counselor/dashboard   → fetchCounselorDashboard()  (KPI totals)
      GET /tasks/mine            → fetchMyTasks()  (My Tasks panel)
      GET /agent/dashboard/report → fetchReport() (Performance Summary — the
@@ -154,6 +155,126 @@ function TaskRow({ task, onDone, completing }) {
   );
 }
 
+const ATTENTION_PRIORITY = {
+  overdue: { label: 'Overdue', tone: 'danger' }, today: { label: 'Due today', tone: 'warning' },
+  blocker: { label: 'Stage requirement', tone: 'warning' }, inactive: { label: 'Inactivity review', tone: 'neutral' },
+  upcoming: { label: 'Upcoming', tone: 'neutral' },
+};
+const attentionDate = (value, timezone) => new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: timezone,
+}).format(new Date(value));
+
+function NeedsAttention({ data, loading, error, pending, priority, onFilter, onRetry, onPage, onNavigate, callActive }) {
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
+  const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const timezone = data?.timezone || 'Asia/Kolkata';
+  const busy = loading || (pending && !error);
+  const current = data && !pending;
+  const total = data?.total ?? (priority === 'all' ? data?.summary.totalActions : data?.summary.byPriority[priority]) ?? 0;
+  const selectCategory = category => { onFilter(category); setExpanded(true); };
+  const optionalColumn = { display: { xs: 'none', md: 'table-cell' } };
+  const dateText = item => item.dueAt || item.lastActivityAt
+    ? `${item.dueAt ? 'Due' : 'Last activity'} ${attentionDate(item.dueAt || item.lastActivityAt, timezone)}` : 'Not recorded';
+
+  return (
+    <Box component="section" aria-label="Needs Attention" aria-busy={busy}
+      sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper', mb: 1.5, flexShrink: 0, minWidth: 0, maxWidth: '100%' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: 1, py: 0.5 }}>
+        <Box component="h2" sx={{ m: 0, flex: 1, minWidth: 0 }}>
+          <ButtonBase type="button" aria-label="Needs Attention" aria-expanded={expanded} aria-controls={panelId}
+            aria-describedby={`${panelId}-counts`} onClick={() => setExpanded(value => !value)}
+            sx={{ width: '100%', minHeight: 44, justifyContent: 'flex-start', textAlign: 'left', gap: 0.75, borderRadius: 1,
+              '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
+            <ExpandMoreIcon aria-hidden="true" sx={{ fontSize: 20, flexShrink: 0,
+              transform: expanded ? 'rotate(0deg)' : 'rotate(-90deg)', transition: reduceMotion ? 'none' : 'transform 180ms ease' }} />
+            <Box component="span" sx={{ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
+              <Typography component="span" sx={{ fontSize: 14, fontWeight: 700 }}>Needs Attention</Typography>
+              <Typography component="span" id={`${panelId}-counts`} sx={{ fontSize: 11.5, color: 'text.secondary', fontWeight: 400 }}>
+                {data ? `${data.partial ? 'At least ' : ''}${data.summary.totalActions} ${data.summary.totalActions === 1 ? 'action' : 'actions'} · ${data.summary.uniqueStudents} ${data.summary.uniqueStudents === 1 ? 'student' : 'students'}` : busy ? 'Loading counts...' : 'Counts unavailable'}
+              </Typography>
+            </Box>
+          </ButtonBase>
+        </Box>
+        <SecondaryButton size="small" onClick={onRetry} disabled={busy} sx={{ minHeight: 36, flexShrink: 0 }}>Refresh</SecondaryButton>
+      </Box>
+      {busy && !data && !expanded && <Box role="status" aria-label="Loading attention queue" sx={{ px: 1.5 }}><Skeleton height={24} /></Box>}
+      <Box role="group" aria-label="Filter attention actions" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, px: 1.5, pb: 1 }}>
+        {[['all', { label: 'All', tone: 'neutral' }], ...Object.entries(ATTENTION_PRIORITY)].map(([key, cfg]) => (
+          <StatusChip key={key} dot={false} tone={cfg.tone} variant={priority === key ? 'filled' : 'outlined'}
+            status={`${cfg.label}: ${data ? (key === 'all' ? data.summary.totalActions : data.summary.byPriority[key] || 0) : '\u2014'}`}
+            onClick={() => selectCategory(key)} disabled={!data} aria-pressed={priority === key}
+            sx={{ height: { xs: 32, sm: 26 }, fontSize: 11, fontWeight: priority === key ? 700 : 500,
+              '& .MuiChip-label': { px: 0.9 } }} />
+        ))}
+      </Box>
+      {error && <Alert severity="error" sx={{ fontSize: 12, py: 0.25 }} action={<SecondaryButton size="small" onClick={onRetry} disabled={busy}>Retry</SecondaryButton>}>
+        Could not refresh Needs Attention.{current ? ' Showing the last loaded queue.' : data ? ' Showing the last loaded counts.' : ''}
+      </Alert>}
+      {data?.partial && <Alert severity="warning" sx={{ fontSize: 12, py: 0.25 }} action={<SecondaryButton size="small" onClick={onRetry} disabled={busy}>Retry</SecondaryButton>}>
+        Partial queue. {data.warnings.join(' ')}
+      </Alert>}
+      <Collapse id={panelId} in={expanded} timeout={reduceMotion ? 0 : 180} mountOnEnter unmountOnExit>
+        <Typography sx={{ px: 1.5, py: 0.75, fontSize: 11, color: 'text.secondary', borderTop: 1, borderColor: 'divider' }}>
+          All times in {timezone}. Actions retain their priority order within each category.
+        </Typography>
+        {busy && !current ? <Box role="status" aria-label="Loading attention queue" sx={{ px: 1.5, minHeight: 240 }}>
+          {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} height={42} />)}
+        </Box> : !current ? !error && <Typography sx={{ p: 1.5, fontSize: 12 }}>The attention queue is unavailable. Use Refresh to try again.</Typography>
+          : data.items.length === 0 ? <Typography role="status" sx={{ px: 1.5, py: 2, fontSize: 12, color: 'text.secondary' }}>
+            {data.partial ? 'No actions found in the available data.' : priority === 'all' ? 'No actions need attention right now.' : 'No actions in this category.'}
+          </Typography> : (
+            <TableContainer role="region" aria-label="Attention actions table" tabIndex={0}
+              sx={{ overflowX: 'auto', width: '100%', maxWidth: '100%', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
+              <Table size="small" aria-label="Needs Attention actions" sx={{ minWidth: { xs: 600, md: 860 }, tableLayout: 'fixed',
+                '& th, & td': { px: 1.25, py: 0.75, verticalAlign: 'top', overflowWrap: 'anywhere' },
+                '& th': { fontSize: 11, fontWeight: 700, color: 'text.secondary', bgcolor: 'action.hover' } }}>
+                <TableHead><TableRow>
+                  <TableCell sx={{ width: { xs: 130, md: '18%' } }}>Student</TableCell>
+                  <TableCell sx={{ width: { xs: 220, md: '30%' } }}>Action / reason</TableCell>
+                  <TableCell sx={{ ...optionalColumn, width: '12%' }}>Journey stage</TableCell>
+                  <TableCell sx={{ ...optionalColumn, width: '16%' }}>Due / last activity</TableCell>
+                  <TableCell sx={{ width: { xs: 110, md: '12%' } }}>Priority</TableCell>
+                  <TableCell sx={{ width: { xs: 140, md: '12%' } }}>Action</TableCell>
+                </TableRow></TableHead>
+                <TableBody>{data.items.map((item, index) => <TableRow hover key={item.id}>
+                  <TableCell id={`${panelId}-student-${index}`}>
+                    <Typography sx={{ fontSize: 12, fontWeight: 600, lineHeight: 1.4 }}>{item.studentName}</Typography>
+                    <Typography sx={{ fontSize: 10.5, color: 'text.secondary', mt: 0.25 }}>{item.referenceId || 'No reference recorded'}</Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography sx={{ fontSize: 10.5, fontWeight: 600, textTransform: 'capitalize', color: 'text.secondary' }}>{item.actionType}</Typography>
+                    <Typography sx={{ fontSize: 12, lineHeight: 1.4 }}>{item.reason}</Typography>
+                    <Typography sx={{ display: { xs: 'block', md: 'none' }, mt: 0.5, fontSize: 10.5, color: 'text.secondary' }}>{dateText(item)} ({timezone})</Typography>
+                  </TableCell>
+                  <TableCell sx={optionalColumn}><StatusChip dot={false} tone="neutral" status={item.stage.replaceAll('-', ' ')}
+                    sx={{ height: 'auto', fontSize: 10.5, textTransform: 'capitalize', '& .MuiChip-label': { whiteSpace: 'normal', py: 0.25 } }} /></TableCell>
+                  <TableCell sx={optionalColumn}><Typography sx={{ fontSize: 11, color: 'text.secondary', lineHeight: 1.4 }}>{dateText(item)}</Typography></TableCell>
+                  <TableCell><StatusChip dot={false} status={ATTENTION_PRIORITY[item.priority]?.label || item.priority}
+                    tone={ATTENTION_PRIORITY[item.priority]?.tone || 'neutral'}
+                    sx={{ height: 'auto', fontSize: 10.5, '& .MuiChip-label': { whiteSpace: 'normal', py: 0.25 } }} /></TableCell>
+                  <TableCell><SecondaryButton size="small" disabled={callActive} aria-describedby={`${panelId}-student-${index}`}
+                    sx={{ minHeight: 36, fontSize: 11, px: 0.75, whiteSpace: 'normal' }}
+                    onClick={() => onNavigate?.('my-students', { _id: item.studentId, tab: item.destination.tab })}>
+                    {item.destination.label}
+                  </SecondaryButton></TableCell>
+                </TableRow>)}</TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        {current && <Box sx={{ px: 1.25, py: 0.75, minHeight: 44, display: 'flex', gap: 0.75, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
+          <Typography role="status" sx={{ fontSize: 11, color: 'text.secondary', mr: 'auto' }}>
+            {total ? `Showing ${(data.page - 1) * data.limit + 1}-${(data.page - 1) * data.limit + data.items.length} of ${total} actions` : '0 matching actions'}
+          </Typography>
+          <SecondaryButton size="small" disabled={busy || data.page <= 1} onClick={() => onPage(data.page - 1)}>Previous actions</SecondaryButton>
+          <Typography sx={{ fontSize: 11 }}>{data.page} / {data.pages}</Typography>
+          <SecondaryButton size="small" disabled={busy || data.page >= data.pages} onClick={() => onPage(data.page + 1)}>Next actions</SecondaryButton>
+        </Box>}
+      </Collapse>
+    </Box>
+  );
+}
+
 export default function CounselorQueueDashboard({
   cbs = DEFAULT_CALLBACKS,
   callbacksLoading = false,
@@ -166,6 +287,10 @@ export default function CounselorQueueDashboard({
 }) {
   const [followUpTab, setFollowUpTab] = useState('overdue');
   const [completingTaskId, setCompletingTaskId] = useState(null);
+  const [{ page: attentionPage, priority: attentionPriority }, setAttentionQuery] = useState({ page: 1, priority: 'all' });
+  const attentionKey = `counselor-queue-dashboard:${attentionPriority}:${attentionPage}`;
+  const { get: getCachedDashboard } = useCache();
+  const lastDashboardKey = useRef(null);
   const { push } = useToast();
 
   const followUpItems = cbs[followUpTab] || [];
@@ -176,38 +301,50 @@ export default function CounselorQueueDashboard({
   );
   const taskRows = myTasks ?? [];
 
+  const fetchDashboardCb = useCallback(async () => ({
+    ...await fetchCounselorDashboard({ attentionPage, attentionLimit: 5, attentionPriority }),
+    attentionRequestKey: attentionKey,
+  }), [attentionPage, attentionPriority, attentionKey]);
+  const { data: dashboard, loading: dashboardLoading, error: dashboardError, refetch: refetchDashboard } = useCachedFetch(
+    attentionKey, fetchDashboardCb, { staleTime: 0, refetchInterval: 30_000 }
+  );
+  useEffect(() => {
+    if (dashboard?.attentionRequestKey) lastDashboardKey.current = dashboard.attentionRequestKey;
+  }, [dashboard]);
+  // A failed category/page read must not turn unrelated workload counts into
+  // zero. Resolve the fallback through the existing identity-scoped cache.
+  const visibleDashboard = dashboard ?? getCachedDashboard(lastDashboardKey.current)?.data;
+
   const handleTaskDone = useCallback(async (taskId) => {
     setCompletingTaskId(taskId);
     try {
       await updateMyTaskStatus(taskId, 'done');
       await refetchTasks();
+      await refetchDashboard();
     } catch (err) {
       push(err?.response?.data?.message || 'Could not update the task', 'danger');
     } finally {
       setCompletingTaskId(null);
     }
-  }, [refetchTasks, push]);
-
-  const fetchDashboardCb = useCallback(async () => fetchCounselorDashboard(), []);
-  const { data: dashboard, loading: dashboardLoading } = useCachedFetch(
-    'counselor-queue-dashboard', fetchDashboardCb, { staleTime: 30_000, refetchInterval: 30_000 }
-  );
+  }, [refetchTasks, refetchDashboard, push]);
 
   const fetchReportCb = useCallback(async () => fetchReport(), []);
   const { data: report, loading: reportLoading } = useCachedFetch(
     'counselor-queue-report', fetchReportCb, { refetchInterval: 60_000 }
   );
 
-  const kpis = useMemo(() => KPI_DEFS(dashboard || {}), [dashboard]);
+  const kpis = useMemo(() => KPI_DEFS(visibleDashboard || {}), [visibleDashboard]);
 
   return (
-    <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', p: { xs: 1.5, md: 2 } }}>
+    <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', overflowY: 'auto', p: { xs: 1.5, md: 2 } }}>
 
       {/* ── Header: title + Fetch Student (still the primary action) ── */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 1.5, flexShrink: 0, flexWrap: 'wrap' }}>
         <Box>
           <Typography sx={{ fontSize: 17, fontWeight: 700, color: 'text.primary', letterSpacing: '-0.01em' }}>Counseling Queue</Typography>
-          <Typography sx={{ fontSize: 12.5, color: 'text.secondary', mt: 0.25 }}>Workload across every student at the counseling stage</Typography>
+          <Typography sx={{ fontSize: 12.5, color: 'text.secondary', mt: 0.25 }}>{typeof visibleDashboard?.readyToFetchStudents === 'number'
+            ? `${visibleDashboard.readyToFetchStudents} students ready to fetch. Continue ongoing cases from My Students.`
+            : 'Workload across every student at the counseling stage'}</Typography>
         </Box>
         <PrimaryButton
           startIcon={<CallReceivedIcon sx={{ fontSize: 14 }} />}
@@ -255,7 +392,7 @@ export default function CounselorQueueDashboard({
                 </Box>
                 <Box sx={{ minWidth: 0 }}>
                   <Box sx={{ fontSize: { xs: 18, sm: 20 }, fontWeight: 700, lineHeight: 1.02, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
-                    {dashboardLoading ? '…' : kpi.value}
+                    {dashboardLoading && !visibleDashboard ? '…' : kpi.value}
                   </Box>
                   <Box sx={{ mt: 0.3, fontSize: { xs: 10, sm: 10.5 }, fontWeight: 500, color: 'text.secondary', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {kpi.label}
@@ -270,13 +407,18 @@ export default function CounselorQueueDashboard({
       {/* ── Performance Summary — full width, same pattern as the Supervisor
              Dashboard (KPI row, then a full-width Performance Summary row,
              then a 50/50 row of the two remaining panels below it). ── */}
+      <NeedsAttention data={visibleDashboard?.attention} loading={dashboardLoading} error={dashboardError}
+        pending={dashboard?.attentionRequestKey !== attentionKey} priority={attentionPriority}
+        onFilter={priority => setAttentionQuery({ page: 1, priority })}
+        onRetry={() => refetchDashboard().catch(() => {})} onPage={page => setAttentionQuery({ page, priority: attentionPriority })} onNavigate={onNavigate} callActive={callActive} />
+
       <Box sx={{ flexShrink: 0, mb: 1.25 }}>
         <PerformanceSummaryTable data={report} loading={reportLoading} subtitle="Your own call activity" />
       </Box>
 
       {/* ── Follow-up Queue | My Tasks — 50/50, same as Supervisor
              Dashboard's Team Live | Lead Distribution row. ── */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.25, alignItems: 'stretch', flex: '1 1 auto', minHeight: 0 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.25, alignItems: 'stretch', flexShrink: 0 }}>
         {/* ── Follow-up Queue — same data (fetchCallbacks) the standalone
                Follow-ups page uses, already loaded by the parent for Fetch
                Student; no new request. ── */}
@@ -310,7 +452,7 @@ export default function CounselorQueueDashboard({
               );
             })}
           </Box>
-          <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', mt: 0.5 }}>
+          <Box sx={{ flex: 1, minHeight: 0, mt: 0.5 }}>
             {callbacksLoading ? (
               <Typography sx={{ fontSize: 11.5, color: 'text.disabled', p: 1.5 }}>Loading…</Typography>
             ) : followUpItems.length === 0 ? (
@@ -336,7 +478,7 @@ export default function CounselorQueueDashboard({
             <Box sx={{ flex: 1 }} />
             <Typography sx={{ fontSize: 11, color: 'text.disabled' }}>{taskRows.length}</Typography>
           </Box>
-          <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+          <Box sx={{ flex: 1, minHeight: 0 }}>
             {tasksLoading ? (
               <Typography sx={{ fontSize: 11.5, color: 'text.disabled', p: 1.5 }}>Loading…</Typography>
             ) : taskRows.length === 0 ? (

@@ -15,19 +15,19 @@ import { useCallback } from 'react';
 import client from './client.js';
 import { useCachedFetch } from '../context/CacheContext.jsx';
 
-export function useDispositions() {
+export function useDispositions(catalog) {
   const fetcher = useCallback(async () => {
     const [dispRes, intRes] = await Promise.all([
-      client.get('/dispositions'),
+      client.get('/dispositions', { params: catalog ? { catalog } : undefined }),
       client.get('/dispositions/interest-levels'),
     ]);
     return {
       dispositions: dispRes.data.data ?? [],
       interestLevels: intRes.data.data ?? [],
     };
-  }, []);
+  }, [catalog]);
 
-  const { data, error, loading } = useCachedFetch('lookups-dispositions', fetcher, {
+  const { data, error, loading } = useCachedFetch(`lookups-dispositions-${catalog || 'default'}`, fetcher, {
     staleTime: 300_000, // 5 minutes — dispositions rarely change
   });
 

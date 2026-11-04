@@ -20,11 +20,12 @@ export default function CallNavigationGuard() {
   const { push } = useToast();
   const active = CALL_ACTIVE.has(callStatus);
 
-  // Block only real route changes — clicking the current tab stays silent.
+  // Keep a live caller on the desk, while allowing a call restored on the
+  // dashboard/alerts to return to that same desk without fetching a new lead.
   const blocker = useBlocker(
     useCallback(
       ({ currentLocation, nextLocation }) =>
-        active && currentLocation.pathname !== nextLocation.pathname,
+        active && currentLocation.pathname !== nextLocation.pathname && nextLocation.pathname !== '/agent/workspace',
       [active]
     )
   );

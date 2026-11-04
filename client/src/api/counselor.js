@@ -1,12 +1,18 @@
 import client from './client.js';
 
+export const claimNextStudent = async (options = {}) => (await client.post('/counselor/fetch-student', options)).data.data;
+export const renewStudentClaim = async student => (await client.post(`/counselor/claims/${student._id || student.id}/renew`,
+  { counselorAssignedAt: student.counselorAssignedAt })).data.data;
+export const releaseStudentClaim = async student => (await client.post(`/counselor/claims/${student._id || student.id}/release`,
+  { counselorAssignedAt: student.counselorAssignedAt })).data.data;
+
 export const fetchMyStudents = async (params = {}) => {
   const { data } = await client.get('/counselor/my-students', { params });
   return data.data;
 };
 
-export const fetchCounselorDashboard = async () => {
-  const { data } = await client.get('/counselor/dashboard');
+export const fetchCounselorDashboard = async (params = {}) => {
+  const { data } = await client.get('/counselor/dashboard', { params });
   return data.data;
 };
 

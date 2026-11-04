@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Box,
   Chip,
-  IconButton,
   Skeleton,
   Table,
   TableBody,
@@ -15,10 +14,7 @@ import {
 } from '@mui/material';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
 import ContactsIcon from '@mui/icons-material/Contacts';
-import EscalatorWarningIcon from '@mui/icons-material/EscalatorWarning';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
-import KeyboardArrowLeftIcon from '@mui/icons-material/KeyboardArrowLeft';
-import KeyboardArrowRightIcon from '@mui/icons-material/KeyboardArrowRight';
 import LocalFireDepartmentIcon from '@mui/icons-material/LocalFireDepartment';
 import PhoneInTalkIcon from '@mui/icons-material/PhoneInTalk';
 import PhoneMissedIcon from '@mui/icons-material/PhoneMissed';
@@ -89,14 +85,11 @@ const KPI_TONE = {
   // No theme equivalent for this one — kept as a distinct 7th identity.
   maroon:  { color: '#881337', tint: '#fdf2f8' },               // Dropped Leads
   // RNR family — the dashboard's existing RNR identity (Callbacks & RNR
-  // badges, RNR Resume buttons) is slate #475569. RNRs uses it verbatim;
-  // RNR 6+ Leads uses the darker escalation step of the same family so the two
-  // read as RNR while staying visually distinct.
+  // badges, RNR Resume buttons) is slate #475569. RNRs uses it verbatim.
   rnr:     { color: '#475569', tint: 'rgba(71, 85, 105, 0.10)' }, // RNRs
   // Not Reachable is its OWN queue, so it gets its own identity (violet) rather
   // than borrowing RNR's slate — the two must never read as the same thing.
   notreachable: { color: '#7C3AED', tint: 'rgba(124, 58, 237, 0.10)' }, // Not Reachable
-  rnr6:    { color: '#0F172A', tint: '#E2E8F0' },                 // RNR 6+ Leads
   neutral: { color: 'text.secondary', tint: 'action.hover' },
 };
 
@@ -119,129 +112,54 @@ const PriorityChip = ({ priority }) => {
 };
 
 /* ── Workload KPIs — every tile opens the Assigned Leads drawer ── */
-// Ten tiles, one horizontal carousel row. The first eight are the agent's
-// primary workload and fit the content width outright; the last two are
-// reporting views that scroll in from the right (Dropped Leads and the RNR 6+
-// escalation bucket), so nothing is hidden behind a menu or a tab — it is one
-// flick or one arrow press away, with an arrow always on screen to say so.
+// All workload shortcuts are visible without horizontal scrolling.
 // Order is deliberate: the two phone-outcome queues (RNRs, Not Reachable) sit
 // side by side because they are sibling queues the agent triages in the same
 // pass, and the pipeline stages follow in order.
 //
-// `preset` drives the Assigned Leads drawer filter for each KPI so the drawer
-// reflects the same category the count represents. `status` arrays carry the
-// RAW status values (matching the server's LEAD_GROUP_FILTERS definitions) —
-// the drawer expands them via the same statusToRaw logic on the server, and
-// renders friendly labels for the chips.
+// Each preset names the server bucket used by the KPI count. Drawer filters
+// narrow that population; they cannot replace its eligibility rules.
 //
-// The three RNR-family tiles use DIFFERENT server-side filters (rnr.service):
-//   rnrLeads          → rnr:'current'       — latest disposition is RNR, and not
-//                       yet closed for today by the 3-per-day RNR cap
+// The RNR KPI and the RNR table are two DIFFERENT server-side filters
+// (rnr.service):
+//   RNR KPI   → summary.rnrLeads, opened with preset { rnr: 'escalated' }:
+//               lifetime RNR attempts BY this agent >= 6. THIS tile IS the 6+
+//               bucket — there is no separate "RNR 6+" KPI anymore.
+//   RNR table → the table card's 'RNR' tab, fetched with rnr:'current': the
+//               agent's CURRENT daily RNR workload (latest disposition is RNR
+//               AND today's RNR count < 3). The KPI and the table never share
+//               a count or a list.
 //   notReachableLeads → rnr:'not-reachable' — latest disposition is
-//                       "Switched Off / Not Reachable", with its own independent
-//                       daily cap. Never merged with rnrLeads.
-//   rnr6PlusLeads     → rnr:'escalated'     — lifetime RNR attempts >= 6,
-//                       whether or not the lead is in RNR state right now
+//               "Switched Off / Not Reachable", with its own independent
+//               daily cap. Never merged with RNR.
 const KPI_DEFS = [
-  { key: 'totalAssignedLeads',   label: 'Total Assigned',    icon: <ContactsIcon sx={{ fontSize: 16 }} />,             tone: 'primary', preset: null },
-  { key: 'readyToCall',          label: 'Ready to Call',     icon: <PhoneInTalkIcon sx={{ fontSize: 16 }} />,          tone: 'info',    preset: { status: ['new'] } },
-  { key: 'pendingCallbacks',     label: 'Pending Callbacks', icon: <EventAvailableIcon sx={{ fontSize: 16 }} />,       tone: 'warning', preset: { status: ['callback'] } },
-  // RNRs — latest disposition is RNR (3 RNRs/day cap enforced).
-  { key: 'rnrLeads',             label: 'RNRs',             icon: <PhoneMissedIcon sx={{ fontSize: 16 }} />,            tone: 'rnr',     preset: { rnr: 'current' } },
+  { key: 'totalAssignedLeads',   label: 'Total Assigned',    icon: <ContactsIcon sx={{ fontSize: 16 }} />,             tone: 'primary', preset: { bucket: 'totalAssignedLeads' } },
+  { key: 'readyToCall',          label: 'Ready to Call',     icon: <PhoneInTalkIcon sx={{ fontSize: 16 }} />,          tone: 'info',    preset: { bucket: 'readyToCall' } },
+  { key: 'pendingCallbacks',     label: 'Pending Callbacks', icon: <EventAvailableIcon sx={{ fontSize: 16 }} />,       tone: 'warning', preset: { bucket: 'pendingCallbacks' } },
+  // RNRs — RNR KPI: leads with >= 6 LIFETIME RNR attempts BY this agent.
+  // (The current daily RNR workload lives in the table's RNR tab, not here.)
+  { key: 'rnrLeads',             label: 'RNRs',             icon: <PhoneMissedIcon sx={{ fontSize: 16 }} />,            tone: 'rnr',     preset: { bucket: 'rnrLeads', rnr: 'escalated' } },
   // Not Reachable — latest disposition is "Switched Off / Not Reachable".
   // A SEPARATE queue from RNRs, with its own independent daily cap.
-  { key: 'notReachableLeads',    label: 'Not Reachable',  icon: <PhoneDisabledIcon sx={{ fontSize: 16 }} />,               tone: 'notreachable', preset: { rnr: 'not-reachable' } },
-  { key: 'p1Leads',              label: 'Hot Leads (P1)',    icon: <LocalFireDepartmentIcon sx={{ fontSize: 16 }} />,  tone: 'danger',  preset: { priority: 'P1' } },
-  { key: 'qualifiedLeads',       label: 'Qualified Leads',   icon: <VerifiedIcon sx={{ fontSize: 16 }} />,             tone: 'success', preset: { status: ['in-progress', 'callback', 'follow-up'] } },
-  { key: 'readyForRegistration', label: 'Ready for Registration', icon: <SendIcon sx={{ fontSize: 16 }} />,            tone: 'violet',  preset: { status: ['completed', 'documents-pending', 'offer-received', 'visa-process'] } },
+  { key: 'notReachableLeads',    label: 'Not Reachable',  icon: <PhoneDisabledIcon sx={{ fontSize: 16 }} />,               tone: 'notreachable', preset: { bucket: 'notReachableLeads', rnr: 'not-reachable' } },
+  { key: 'p1Leads',              label: 'Hot Leads (P1)',    icon: <LocalFireDepartmentIcon sx={{ fontSize: 16 }} />,  tone: 'danger',  preset: { bucket: 'p1Leads' } },
+  { key: 'qualifiedLeads',       label: 'Qualified Leads',   icon: <VerifiedIcon sx={{ fontSize: 16 }} />,             tone: 'success', preset: { bucket: 'qualifiedLeads' } },
+  { key: 'readyForRegistration', label: 'Ready for Registration', icon: <SendIcon sx={{ fontSize: 16 }} />,            tone: 'violet',  preset: { bucket: 'readyForRegistration' } },
   // Dropped Leads — filtered by the lead's drop marker (dropStatus: 'dropped'),
   // the same condition the Assigned Leads drawer applies for this preset.
-  // Scrolls in past the eight that fit.
-  { key: 'droppedLeads',        label: 'Dropped Leads',  icon: <PersonOffIcon sx={{ fontSize: 16 }} />,             tone: 'maroon',  preset: { dropStatus: 'dropped' } },
-  // RNR 6+ Leads — lifetime escalation bucket (6+ RNR attempts, ever).
-  // Scrolls in past the eight that fit.
-  { key: 'rnr6PlusLeads',        label: 'RNR 6+ Leads',  icon: <EscalatorWarningIcon sx={{ fontSize: 16 }} />,       tone: 'rnr6',    preset: { rnr: 'escalated' } },
+  { key: 'droppedLeads',        label: 'Dropped Leads',  icon: <PersonOffIcon sx={{ fontSize: 16 }} />,             tone: 'maroon',  preset: { bucket: 'droppedLeads', dropStatus: 'dropped' } },
 ];
 
-/* ── KPI strip — one horizontal row, never a second row ────────────────────
-   The KPI tiles used to be a 2/3/9-column grid, so the strip's height — and
-   therefore the vertical budget the queues below it get — changed shape every
-   time a KPI was added or removed, and on small screens the extra rows pushed
-   the actual work queues off-screen. It is now a single-row carousel: nowrap
-   flex, horizontal overflow, fixed height. Any number of KPIs costs exactly one
-   row of height, never two.
-
-   All ten tiles stay in the strip. The basis is a share of 100% minus the
-   gaps — sized so exactly EIGHT tiles span the content width at any monitor
-   size, and the remaining two overflow into a scrollable tail rather than
-   being dropped, tucked behind a menu, or pushed onto a second row. Because
-   the basis is proportional rather than a fixed pixel width, "eight visible"
-   holds from a 1280 laptop to a 2560 display instead of drifting to 5 or 12.
-   Below ~1.2kpx there is no longer room for eight readable tiles, so the
-   clamp's 140px floor takes over and more of them scroll. The 240px ceiling
-   stops an ultrawide from stretching every tile into a sparse slab.
-
-   56px is the seven 8px gaps between those eight visible tiles, which is why
-   the divisor is 8 and not the tile count. Tiles stay left-aligned inside that
-   width, so a tile's own contents, height, icon and type are untouched.
-
-   Scrolling itself is deliberately NOT set to `scroll-behavior: smooth`: that
-   property also applies to scrollLeft assignment, which turns a continuous
-   wheel/trackpad gesture into a queue of retargeting animations and reads as
-   lag. Direct manipulation (wheel, trackpad, touch, shift+wheel, scrollbar
-   keys) stays 1:1 native and therefore maximally responsive; the two arrow
-   buttons animate their jumps with behavior:'smooth' instead. */
-const KPI_TILE_BASIS = 'clamp(140px, calc((100% - 56px) / 8), 240px)';
-
-// Positioning context for the two edge arrows. The track already spans the
-// page's full content width (the page Box, not the track, owns the 18px side
-// padding), so an arrow at left:4 sits 4px inside the padding edge and no
-// scroll-padding offset is needed.
-const KPI_STRIP_SX = {
-  position: 'relative',
-  width: '100%',
-  minWidth: 0,
-};
-
+// All shortcuts fit in one desktop row and wrap on smaller screens.
+const KPI_STRIP_SX = { width: '100%', minWidth: 0 };
 const KPI_TRACK_SX = {
-  display: 'flex',
-  flexWrap: 'nowrap',
-  gap: { xs: 0.75, sm: 1 },
-  overflowX: 'auto',
-  overflowY: 'hidden',
-  // Contain the gesture so an overscrolling trackpad flick that runs past
-  // either end can't trigger the browser's back/forward navigation.
-  overscrollBehaviorX: 'contain',
-  // Hide the scrollbar without losing the scroll: scrollbar-width is the
-  // standardised property (Firefox), msOverflowStyle covers old Edge, and the
-  // pseudo-element rules cover WebKit/Blink. A Firefox user still gets the
-  // standard wheel/trackpad/keyboard scrolling this box keeps.
-  scrollbarWidth: 'none',
-  msOverflowStyle: 'none',
-  '&::-webkit-scrollbar': { display: 'none' },
-};
-
-// Deliberately quiet: the arrows are a convenience, not the primary affordance
-// (the strip itself scrolls), so they read as a paper disc with a hairline ring
-// rather than as chrome. They carry no backdrop so a card scrolling underneath
-// stays legible.
-const KPI_ARROW_SX = {
-  position: 'absolute',
-  top: '50%',
-  transform: 'translateY(-50%)',
-  zIndex: 1,
-  width: 26,
-  height: 26,
-  p: 0,
-  borderRadius: '50%',
-  color: 'text.secondary',
-  bgcolor: 'background.paper',
-  border: '1px solid',
-  borderColor: 'divider',
-  boxShadow: '0 1px 3px rgba(15, 23, 42, 0.16)',
-  transition: 'color 150ms ease, border-color 150ms ease, background-color 150ms ease',
-  '&:hover': { color: 'text.primary', borderColor: 'text.disabled', bgcolor: 'background.paper' },
-  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 1 },
+  display: 'grid',
+  gridTemplateColumns: {
+    xs: 'repeat(3, minmax(0, 1fr))',
+    sm: 'repeat(5, minmax(0, 1fr))',
+    lg: `repeat(${KPI_DEFS.length}, minmax(0, 1fr))`,
+  },
+  gap: 0.75,
 };
 
 const QueueSkeleton = ({ rows = 3 }) => (
@@ -311,7 +229,7 @@ const fmtLastAttempt = (r) => {
 
 export default function AgentDashboard({ onGoToWorkspace }) {
   const { push } = useToast();
-  const { availability, lead, callStatus, fetchCall, fetchingLead } = useAgent();
+  const { availability, lead, callStatus, fetchCall, fetchingLead, restoringCall } = useAgent();
 
   const [assignedOpen, setAssignedOpen] = useState(false);
   const [assignedPreset, setAssignedPreset] = useState(null);
@@ -378,76 +296,6 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
     registerAgentRefresh(refresh);
     return () => registerAgentRefresh(null);
   }, [refresh]);
-
-  /* ── KPI carousel ──────────────────────────────────────────────────────
-     Arrow visibility is derived from the strip's LIVE scroll offset rather
-     than from a breakpoint guess or a hardcoded KPI count, so it stays
-     correct through window resize, the theme switch, a vertical scrollbar
-     appearing, and the summary values landing. An arrow exists only while
-     there is genuinely more strip in that direction to reveal. */
-  const kpiTrackRef = useRef(null);
-  const [kpiEdges, setKpiEdges] = useState({ atStart: true, atEnd: false });
-
-  const syncKpiEdges = useCallback(() => {
-    const el = kpiTrackRef.current;
-    if (!el) return;
-    const max = el.scrollWidth - el.clientWidth;
-    // 1px tolerance: fractional layout widths leave a sub-pixel remainder that
-    // would otherwise leave a right arrow stranded on a fully-scrolled strip.
-    const atStart = el.scrollLeft <= 1;
-    const atEnd = el.scrollLeft >= max - 1;
-    setKpiEdges((prev) => (prev.atStart === atStart && prev.atEnd === atEnd ? prev : { atStart, atEnd }));
-  }, []);
-
-  useEffect(() => {
-    const el = kpiTrackRef.current;
-    if (!el) return undefined;
-    // Observe the track itself: it is the only box whose width changes, and a
-    // track width change is what re-bases every tile's percentage basis (and
-    // therefore scrollWidth). This is also what catches the vertical scrollbar
-    // on the page Box appearing when the summary error alert shows up.
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncKpiEdges);
-    ro?.observe(el);
-    el.addEventListener('scroll', syncKpiEdges, { passive: true });
-    syncKpiEdges();
-    return () => {
-      el.removeEventListener('scroll', syncKpiEdges);
-      ro?.disconnect();
-    };
-  }, [syncKpiEdges]);
-
-  useEffect(() => {
-    const el = kpiTrackRef.current;
-    if (!el) return undefined;
-    // A plain mouse only ever reports deltaY, so hovering the strip would do
-    // nothing without this. Feed that into the horizontal axis while the strip
-    // still has room to move in that direction — and once it hits either end,
-    // stop claiming the event so the page underneath scrolls normally. Bailing
-    // out is what keeps the strip from becoming a scroll trap.
-    const onWheel = (e) => {
-      if (e.deltaX || e.shiftKey) return;         // trackpad swipe / shift+wheel — native
-      const max = el.scrollWidth - el.clientWidth;
-      if (max <= 1) return;                       // nothing to scroll at all
-      if (e.deltaY < 0 && el.scrollLeft <= 1) return;
-      if (e.deltaY > 0 && el.scrollLeft >= max - 1) return;
-      e.preventDefault();
-      // deltaMode 1 reports LINES not pixels; without the scale factor a plain
-      // mouse would move the strip by 1px per notch.
-      el.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : 1);
-    };
-    // Must be non-passive: React attaches wheel at the root as passive, so
-    // preventDefault() would be ignored (and log a warning) from onWheel.
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, []);
-
-  // Page roughly four tiles per press. Derived from the track's own width so
-  // the step matches what's actually on screen instead of a fixed pixel count.
-  const nudgeKpiStrip = useCallback((dir) => {
-    const el = kpiTrackRef.current;
-    if (!el) return;
-    el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: 'smooth' });
-  }, []);
 
   const handleKpiClick = (kpi) => {
     setAssignedKey(kpi.key);
@@ -545,18 +393,15 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
           action={nextAction}
           student={lead}
           callActive={callActive}
-          disabled={fetchingLead}
+          disabled={fetchingLead || restoringCall}
           onAction={runNextAction}
           onReturnToCall={onGoToWorkspace}
         />
       </Box>
 
-      {/* ── 3 · KPI row — all ten tiles in one horizontal carousel row, the first
-             eight spanning the width and the rest scrolling in from the
-             right. Tile contents, colours, values, click behaviour and the
-             KPI APIs are unchanged; only the row's layout is. ── */}
+      {/* Compact workload shortcuts: all cards visible, no carousel. */}
       <Box sx={{ ...KPI_STRIP_SX, mb: 1.25, flexShrink: 0 }} aria-label="Workload shortcuts">
-        <Box ref={kpiTrackRef} sx={KPI_TRACK_SX}>
+        <Box sx={KPI_TRACK_SX}>
           {KPI_DEFS.map((kpi) => {
             const value = summary?.[kpi.key] ?? 0;
             const tone = KPI_TONE[kpi.tone];
@@ -572,14 +417,11 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
                   position: 'relative',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 1,
-                  pl: 1.25,
-                  pr: 1,
-                  py: 1,
-                  // Carousel sizing: fixed basis + no grow/shrink, so tiles never
-                  // stretch to fill the row and never wrap onto a second one.
-                  flex: `0 0 ${KPI_TILE_BASIS}`,
-                  height: 62,
+                  gap: 0.75,
+                  px: 0.875,
+                  py: 0.75,
+                  minWidth: 0,
+                  height: 60,
                   cursor: 'pointer',
                   bgcolor: 'background.paper',
                   border: '1px solid',
@@ -593,8 +435,8 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
                 <Box
                   aria-hidden="true"
                   sx={{
-                    width: 30,
-                    height: 30,
+                    width: 26,
+                    height: 26,
                     borderRadius: '7px',
                     flexShrink: 0,
                     display: 'flex',
@@ -607,10 +449,10 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
                   {kpi.icon}
                 </Box>
                 <Box sx={{ minWidth: 0 }}>
-                  <Box sx={{ fontSize: { xs: 20, sm: 22 }, fontWeight: 700, lineHeight: 1.02, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
+                  <Box sx={{ fontSize: 20, fontWeight: 700, lineHeight: 1.02, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
                     {summaryLoading ? '…' : value}
                   </Box>
-                  <Box sx={{ mt: 0.4, fontSize: { xs: 10.5, sm: 11.5 }, fontWeight: 500, color: 'text.secondary', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <Box sx={{ mt: 0.25, fontSize: 10.5, lineHeight: 1.15, fontWeight: 500, color: 'text.secondary', whiteSpace: 'normal' }}>
                     {kpi.label}
                   </Box>
                 </Box>
@@ -619,29 +461,6 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
           })}
         </Box>
 
-        {/* Edge arrows — rendered only while there is more strip to reveal in
-            that direction. Kept out of the tab order until they exist by
-            construction, and they never cover a tile's hit area for long. */}
-        {!kpiEdges.atStart && (
-          <IconButton
-            size="small"
-            aria-label="Scroll KPI tiles left"
-            onClick={() => nudgeKpiStrip(-1)}
-            sx={{ ...KPI_ARROW_SX, left: 4 }}
-          >
-            <KeyboardArrowLeftIcon sx={{ fontSize: 18 }} />
-          </IconButton>
-        )}
-        {!kpiEdges.atEnd && (
-          <IconButton
-            size="small"
-            aria-label="Scroll KPI tiles right"
-            onClick={() => nudgeKpiStrip(1)}
-            sx={{ ...KPI_ARROW_SX, right: 4 }}
-          >
-            <KeyboardArrowRightIcon sx={{ fontSize: 18 }} />
-          </IconButton>
-        )}
       </Box>
 
       {/* ── 4 · Main content: Callbacks + RNR (two separate queues) | Performance (compact) ── */}

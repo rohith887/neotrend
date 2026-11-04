@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Box, Typography, TextField, Skeleton, Chip, Alert,
   LinearProgress,
@@ -129,6 +129,7 @@ function CounselingTab({ student }) {
   const [callbackDate, setCallbackDate] = useState('');
   const [callbackTime, setCallbackTime] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const dispositionIntent = useRef(null);
 
   useEffect(() => {
     let cancel = false;
@@ -152,7 +153,7 @@ function CounselingTab({ student }) {
         remarks: remarks.trim() || undefined,
         callbackDate: callbackDate || undefined,
         callbackTime: callbackTime || undefined,
-      });
+      }, dispositionIntent);
       push('Remark logged successfully', 'success');
       resetCallStatus();
       setRemarks(''); setCallbackDate(''); setCallbackTime(''); setDispositionId('');

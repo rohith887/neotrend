@@ -29,7 +29,7 @@ const AGENT_NAV = [
   { id: 'alerts', label: 'Alerts', color: '#DC2626', icon: <NotificationsIcon sx={{ fontSize: 16 }} /> },
 ];
 
-export default function Header({ onToggleCollapse, agentView, agentNavigate, onAgentRefresh }) {
+export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinned, agentView, agentNavigate, agentWorkspaceLoading, onAgentRefresh }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -106,7 +106,10 @@ export default function Header({ onToggleCollapse, agentView, agentNavigate, onA
         {/* ── Left: hamburger + logo ── */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexShrink: 0 }}>
           {onToggleCollapse && (
-            <IconButton onClick={onToggleCollapse} aria-label="Toggle sidebar">
+            <IconButton onClick={onToggleCollapse}
+              aria-label={sidebarPinned === undefined ? 'Toggle sidebar' : sidebarPinned ? 'Unpin sidebar' : 'Pin sidebar open'}
+              aria-expanded={sidebarExpanded} aria-controls="primary-sidebar"
+              sx={{ '@media (pointer: coarse)': { width: 44, height: 42 } }}>
               <MenuIcon sx={{ fontSize: 18 }} />
             </IconButton>
           )}
@@ -143,6 +146,8 @@ export default function Header({ onToggleCollapse, agentView, agentNavigate, onA
                   type="button"
                   key={item.id}
                   onClick={() => agentNavigate(item.id)}
+                  disabled={item.id === 'workspace' && agentWorkspaceLoading}
+                  aria-busy={item.id === 'workspace' && agentWorkspaceLoading ? true : undefined}
                   aria-current={active ? 'page' : undefined}
                   sx={{
                     display: 'inline-flex',

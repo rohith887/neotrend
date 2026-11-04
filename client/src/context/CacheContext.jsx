@@ -37,6 +37,15 @@ export function CacheProvider({ children }) {
   }, []);
 
   const invalidate = useCallback((key) => {
+    if (typeof key === 'function') {
+      // Subscribers can immediately recreate an entry while refetching.
+      for (const cachedKey of [...cacheRef.current.keys()]) {
+        if (!key(cachedKey)) continue;
+        cacheRef.current.delete(cachedKey);
+        invalidationBus.dispatchEvent(new CustomEvent('invalidate', { detail: { key: cachedKey } }));
+      }
+      return;
+    }
     if (key) {
       cacheRef.current.delete(key);
       // Notify all live useCachedFetch hooks that this key is stale.
@@ -125,20 +134,24 @@ export function useCachedFetch(key, fetcher, opts = {}) {
         const result = await fetcherRef.current();
         if (!mountedRef.current) return result;
         set(fetchKey, result, null);
-        setData(result);
-        setError(null);
+        if (keyRef.current === fetchKey) {
+          setData(result);
+          setError(null);
+        }
         return result;
       } catch (err) {
         if (!mountedRef.current) throw err;
         const msg = err?.response?.data?.message || err?.message || 'Failed to load data';
         const cached = get(fetchKey);
-        setData(cached?.data ?? null);
         set(fetchKey, cached?.data ?? null, msg);
-        setError(msg);
+        if (keyRef.current === fetchKey) {
+          setData(cached?.data ?? null);
+          setError(msg);
+        }
         throw err;
       } finally {
         clearInflight(fetchKey);
-        if (mountedRef.current) setLoading(false);
+        if (mountedRef.current && keyRef.current === fetchKey) setLoading(false);
       }
     })();
 
@@ -153,8 +166,11 @@ export function useCachedFetch(key, fetcher, opts = {}) {
     const isStale = !cached || (Date.now() - cached.updatedAt > staleTime);
     if (cached && !isStale) {
       setData(cached.data);
+      setError(cached.error);
+      setLoading(false);
     } else {
-      doFetch(key);
+      setError(null);
+      doFetch(key).catch(() => {});
     }
   }, [key, enabled, staleTime, get, doFetch]);
 
@@ -171,11 +187,11 @@ export function useCachedFetch(key, fetcher, opts = {}) {
 
     const id = setInterval(() => {
       if (!isVisible()) return;
-      doFetch(keyRef.current);
+      doFetch(keyRef.current).catch(() => {});
     }, refetchInterval);
 
     const onVisibilityChange = () => {
-      if (isVisible()) doFetch(keyRef.current);
+      if (isVisible()) doFetch(keyRef.current).catch(() => {});
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
 
@@ -197,11 +213,11 @@ export function useCachedFetch(key, fetcher, opts = {}) {
         // leave the screen immediately, not linger until the refetch lands.
         setData(null);
         setError(null);
-        doFetch(keyRef.current);
+        doFetch(keyRef.current).catch(() => {});
         return;
       }
       if (invalidatedKey === key) {
-        doFetch(keyRef.current);
+        doFetch(keyRef.current).catch(() => {});
       }
     };
 

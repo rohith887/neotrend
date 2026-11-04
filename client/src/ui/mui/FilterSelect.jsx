@@ -41,7 +41,7 @@ export default function FilterSelect({
         value={value}
         label={label}
         onChange={onChange}
-        displayEmpty={!!placeholder}
+        displayEmpty
         renderValue={(v) => (
           <Box
             component="span"

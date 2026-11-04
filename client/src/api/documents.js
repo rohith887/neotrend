@@ -1,4 +1,4 @@
-import client from './client.js';
+import client, { writeWithReceipt } from './client.js';
 
 export const fetchLeadDocuments = async (leadId) => {
   const { data } = await client.get(`/documents/lead/${leadId}`);
@@ -10,22 +10,23 @@ export const fetchDocumentSummary = async (leadId) => {
   return data.data;
 };
 
-export const createDocument = async (payload) => {
-  const { data } = await client.post('/documents', payload);
-  return data.data.document;
+export const createDocument = async (payload, key) => {
+  const { data } = await writeWithReceipt('post', '/documents', payload, key);
+  return { ...data.data.document, propagation: data.data.propagation };
 };
 
-export const updateDocument = async (docId, payload) => {
-  const { data } = await client.patch(`/documents/${docId}`, payload);
-  return data.data.document;
+export const updateDocument = async (docId, payload, key) => {
+  const { data } = await writeWithReceipt('patch', `/documents/${docId}`, payload, key);
+  return { ...data.data.document, propagation: data.data.propagation };
 };
 
 export const deleteDocument = async (docId) => {
-  await client.delete(`/documents/${docId}`);
+  const { data } = await writeWithReceipt('delete', `/documents/${docId}`);
+  if (data.data?.propagation?.status === 'pending') throw new Error('Deletion accepted; audit and removal pending. Refresh shortly.');
 };
 
-export const bulkCreateDocuments = async (leadId, documents) => {
-  const { data } = await client.post('/documents/bulk', { leadId, documents });
+export const bulkCreateDocuments = async (leadId, documents, key) => {
+  const { data } = await writeWithReceipt('post', '/documents/bulk', { leadId, documents }, key);
   return data.data;
 };
 

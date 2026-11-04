@@ -220,8 +220,8 @@ export default function SignIn() {
           />
 
           {otpSent && (
-            <Alert severity="success" sx={{ py: 1, px: 2.25, mb: 2.25, '& .MuiAlert-message': { fontSize: 12.5 } }}>
-              OTP sent to your email
+            <Alert severity="info" sx={{ py: 1, px: 2.25, mb: 2.25, '& .MuiAlert-message': { fontSize: 12.5 } }}>
+              Enter your sign-in code to continue.
             </Alert>
           )}
 

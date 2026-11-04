@@ -6,7 +6,7 @@ const REGISTER_EXPIRES_SEC = 300;
 const KEEPALIVE_INTERVAL_SEC = 30;
 const DTMF_TONE = /^[0-9*#A-Da-d]$/;
 
-
+  
 const RINGBACK_TONES_HZ = [440, 480];
 const RINGBACK_MIX = [1, 0.55];
 const RINGBACK_VOLUME = 0.32;
@@ -15,21 +15,6 @@ const RINGBACK_GAP_SEC = 2.0;
 const RINGBACK_EDGE_SEC = 0.015; // de-click ramp
 const RINGBACK_MAX_SEC = 240; // stop scheduling after this; nothing rings longer
 
-/* ══════════════════════════════════════════════════════════════════════
-   TEMPORARY DIAGNOSTIC INSTRUMENTATION — the softphone-audio investigation.
-
-   This block only OBSERVES. It adds listeners and records what the
-   SIP → ICE → RTCPeerConnection → <audio> chain actually did; it does not
-   change any decision the code below makes. Every event lands on a per-call
-   timeline, readable with browserPhone.getDiagnostics().
-
-   The question it exists to answer is NOT "did ICE connect" — it is the
-   full chain, per call:
-       SIGNALING_OK → ICE_OK → REMOTE_TRACK_OK → AUDIO_PLAYING_OK
-   where AUDIO_PLAYING_OK means the browser actually decoded and played the
-   media it had already received. A call can pass the first three and still
-   be silent, and that is exactly the failure this has to catch.
-   ══════════════════════════════════════════════════════════════════════ */
 
 const DIAG_KEEP_CALLS = 50;
 const DIAG_AUDIO_EVENTS = [
@@ -143,12 +128,7 @@ class BrowserPhone {
     return err?.message || "The phone could not complete that action.";
   }
 
-  /* ── Diagnostics (observation only) ───────────────────────────────────
-     `_diagBegin` opens a call record; `_diag` appends one timestamped event;
-     `_diagAudio` captures the exact audio-element state the user cannot see;
-     `_diagVerdict` scores the four-stage chain the investigation cares about.
-     All of it is wrapped so a missing/hostile browser API can never let the
-     instrumentation take down a live call. */
+  /* ── Diagnostics (observation only) . */
 
   _diagBegin(direction, extra = {}) {
     try {

@@ -1,4 +1,4 @@
-import client from './client.js';
+import client, { writeWithReceipt } from './client.js';
 
 export const fetchLeads = (params) =>
   client.get('/leads', { params }).then(({ data }) => data.data?.leads ?? []);
@@ -50,8 +50,36 @@ export const runLeadImport = (file, duplicateMode) =>
     .post('/leads/import', importForm(file, duplicateMode, 'import'), { headers: { 'Content-Type': undefined } })
     .then(({ data }) => data.data);
 
-export const createInteraction = (payload) =>
-  client.post('/interactions', payload).then(({ data }) => data.data ?? null);
+// Keep one identity and its original duration while an intent is unresolved.
+// A different form/lead/call starts a new intent; successful saves clear it.
+export const createInteraction = async (payload, intent = { current: null }) => {
+  const { durationSec, ...fields } = payload;
+  const fingerprint = JSON.stringify(fields);
+  if (!intent.current || intent.current.fingerprint !== fingerprint) {
+    intent.current = { fingerprint, key: crypto.randomUUID(), payload: { ...payload } };
+  }
+  const pending = intent.current;
+  let response;
+  try {
+    response = await writeWithReceipt('post', '/interactions', pending.payload, pending.key);
+  } catch (error) {
+    const status = error.response?.status;
+    const data = error.response?.data;
+    const retryable = !error.response || status >= 500 || data?.retryable === true ||
+      ['IDEMPOTENCY_IN_PROGRESS', 'IDEMPOTENCY_PREVIOUS_PENDING'].includes(data?.code);
+    if (!retryable && intent.current === pending) intent.current = null;
+    throw error;
+  }
+  if (response.data.data?.propagation?.status === 'pending') {
+    const error = new Error(response.data.message);
+    error.response = response;
+    error.code = 'PROPAGATION_PENDING';
+    error.retryable = true;
+    throw error;
+  }
+  if (intent.current === pending) intent.current = null;
+  return response.data.data ?? null;
+};
 
 export const fetchImportTemplate = () =>
   client.get('/leads/import/template', { responseType: 'blob' }).then(({ data }) => data);

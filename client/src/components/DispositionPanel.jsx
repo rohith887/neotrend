@@ -1,6 +1,7 @@
 import AppCard from '../ui/mui/AppCard.jsx';
 import DispositionForm from './DispositionForm.jsx';
 import RemarkHistory from './RemarkHistory.jsx';
+import CounselorHandoffButton from './CounselorHandoffButton.jsx';
 
 /* ==========================================================================
    DISPOSITION PANEL — LEFT 35% workspace.
@@ -27,6 +28,7 @@ export default function DispositionPanel({
       sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', border: 'none', boxShadow: 'none', borderRadius: 0, overflow: 'hidden' }}
       contentSx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', p: 0, overflow: 'hidden' }}
     >
+      <CounselorHandoffButton />
       <DispositionForm
         ref={dispoFormRef}
         profileForm={profileForm}

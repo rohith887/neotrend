@@ -35,7 +35,7 @@ export default function CounselorReports() {
 
   const REPORT_SECTIONS = [
     { icon: GroupsIcon, label: 'Total Assigned', value: s.totalAssignedLeads ?? 0, color: 'primary' },
-    { icon: GroupsIcon, label: 'Active Leads', value: (s.totalAssignedLeads ?? 0) - (s.readyToCall ?? 0), color: 'info' },
+    { icon: GroupsIcon, label: 'Active Leads', value: s.activeStudents ?? 0, color: 'info' },
     { icon: LocalFireDepartmentIcon, label: 'Hot P1 Leads', value: s.p1Leads ?? 0, color: 'error' },
     { icon: EventNoteIcon, label: 'Pending Callbacks', value: s.pendingCallbacks ?? 0, color: 'warning' },
     { icon: PhoneIcon, label: 'Calls (7d)', value: totalCalls, color: 'info' },

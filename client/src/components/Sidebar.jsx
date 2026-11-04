@@ -52,8 +52,8 @@ const COUNSELOR_NAV = [
   { id: 'workspace',    label: 'Home',          icon: <SpeedIcon sx={{ fontSize: 18 }} />,               to: '/counselor/workspace' },
   { id: 'my-students',  label: 'My Students',   icon: <GroupsIcon sx={{ fontSize: 18 }} />,              to: '/counselor/students' },
   { type: 'divider', label: 'Student Journey', accordion: true, icon: <RouteIcon sx={{ fontSize: 18 }} /> },
+   { id: 'registration', label: 'Registrations',  icon: <PersonAddAlt1Icon sx={{ fontSize: 18 }} />,       to: '/counselor/registration' },
   { id: 'applications', label: 'Applications',  icon: <AssignmentOutlinedIcon sx={{ fontSize: 18 }} />,  to: '/counselor/applications' },
-  { id: 'registration', label: 'Registration',  icon: <PersonAddAlt1Icon sx={{ fontSize: 18 }} />,       to: '/counselor/registration' },
   { id: 'documents',    label: 'Documents',     icon: <DescriptionIcon sx={{ fontSize: 18 }} />,         to: '/counselor/documents' },
   { id: 'payments',     label: 'Payments',      icon: <PaymentIcon sx={{ fontSize: 18 }} />,             to: '/counselor/payments' },
   { id: 'visa-process', label: 'Visa Process',  icon: <FlightTakeoffIcon sx={{ fontSize: 18 }} />,       to: '/counselor/visa-process' },
@@ -115,6 +115,7 @@ function NavItem({ item, view, expanded, child = false }) {
     <Box
       component={Link}
       to={item.to}
+      aria-label={item.label}
       aria-current={active ? 'page' : undefined}
       sx={{
         display: 'flex',
@@ -123,9 +124,8 @@ function NavItem({ item, view, expanded, child = false }) {
         height: child ? 36 : 40,
         px: '10px',
         ml: child && expanded ? '14px' : 0,
-        justifyContent: expanded ? 'flex-start' : 'center',
-        width: expanded ? 'auto' : 36,
-        mx: expanded ? 0 : 'auto',
+        justifyContent: 'flex-start',
+        width: child && expanded ? 'calc(100% - 14px)' : '100%',
         borderRadius: '6px',
         borderLeft: '2px solid',
         borderLeftColor: active && expanded ? 'primary.main' : 'transparent',
@@ -160,36 +160,33 @@ function NavItem({ item, view, expanded, child = false }) {
       >
         {item.icon}
       </Box>
-      {expanded && (
-        <Typography
-          component="span"
-          sx={{
-            flex: 1,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            minWidth: 0,
-            fontSize: 'inherit',
-            fontWeight: 'inherit',
-            color: 'inherit',
-            lineHeight: 'inherit',
-          }}
-        >
-          {item.label}
-        </Typography>
-      )}
+      <Typography
+        component="span"
+        sx={{
+          flex: 1,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          minWidth: 0,
+          fontSize: 'inherit',
+          fontWeight: 'inherit',
+          color: 'inherit',
+          lineHeight: 'inherit',
+          opacity: expanded ? 1 : 0,
+          visibility: expanded ? 'visible' : 'hidden',
+          transition: 'opacity 140ms ease, visibility 140ms ease',
+          '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+        }}
+      >
+        {item.label}
+      </Typography>
     </Box>
   );
 
-  /* Show tooltip with label when sidebar is collapsed */
-  if (!expanded) {
-    return (
-      <Tooltip title={item.label} placement="right" arrow>
-        {inner}
-      </Tooltip>
-    );
-  }
-  return inner;
+  // Keep the link mounted while expanding so focus and pointer targets stay put.
+  return <Tooltip title={expanded ? '' : item.label} placement="right" arrow>{inner}</Tooltip>;
 }
+
+const submenuId = section => `sidebar-${section.key.toLowerCase().replace(/\s+/g, '-')}-submenu`;
 
 /* ─── SectionHeader — accordion group title ─────────────────────── */
 function SectionHeader({ section, open, onToggle, expanded, active = false }) {
@@ -197,17 +194,18 @@ function SectionHeader({ section, open, onToggle, expanded, active = false }) {
     <ButtonBase
       type="button"
       onClick={onToggle}
-      aria-expanded={open}
-      aria-controls={`${section.key}-submenu`}
+      aria-label={section.label}
+      aria-expanded={open && expanded}
+      aria-controls={submenuId(section)}
       sx={{
         display: 'flex',
         alignItems: 'center',
         gap: 1,
         height: 40,
         px: '10px',
-        justifyContent: expanded ? 'flex-start' : 'center',
-        width: expanded ? '100%' : 36,
-        mx: expanded ? 0 : 'auto',
+        justifyContent: 'flex-start',
+        width: '100%',
+        overflow: 'hidden',
         borderRadius: '6px',
         borderLeft: '2px solid',
         borderLeftColor: active && expanded ? 'primary.main' : 'transparent',
@@ -240,55 +238,50 @@ function SectionHeader({ section, open, onToggle, expanded, active = false }) {
       >
         {section.icon}
       </Box>
-      {expanded && (
-        <>
-          <Box
-            component="span"
-            sx={{
-              flex: 1,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              minWidth: 0,
-              textAlign: 'left',
-              fontSize: 'inherit',
-              fontWeight: 'inherit',
-              letterSpacing: 'inherit',
-              textTransform: 'inherit',
-              color: 'inherit',
-            }}
-          >
-            {section.label}
-          </Box>
-          <ExpandMoreIcon
-            sx={{
-              fontSize: 16,
-              flexShrink: 0,
-              color: 'text.disabled',
-              transition: 'transform 200ms cubic-bezier(0.4,0,0.2,1)',
-              transform: open ? 'rotate(0deg)' : 'rotate(-90deg)',
-            }}
-          />
-        </>
-      )}
+      <Box
+        component="span"
+        sx={{
+          flex: 1,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          minWidth: 0,
+          textAlign: 'left',
+          fontSize: 'inherit',
+          fontWeight: 'inherit',
+          letterSpacing: 'inherit',
+          textTransform: 'inherit',
+          color: 'inherit',
+          opacity: expanded ? 1 : 0,
+          visibility: expanded ? 'visible' : 'hidden',
+          transition: 'opacity 140ms ease, visibility 140ms ease',
+          '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+        }}
+      >
+        {section.label}
+      </Box>
+      <ExpandMoreIcon
+        sx={{
+          fontSize: 16,
+          flexShrink: 0,
+          color: 'text.disabled',
+          transition: 'transform 200ms cubic-bezier(0.4,0,0.2,1)',
+          transform: open ? 'rotate(0deg)' : 'rotate(-90deg)',
+          opacity: expanded ? 1 : 0,
+          visibility: expanded ? 'visible' : 'hidden',
+        }}
+      />
     </ButtonBase>
   );
 
-  if (!expanded) {
-    return (
-      <Tooltip title={section.label} placement="right" arrow>
-        {inner}
-      </Tooltip>
-    );
-  }
-  return inner;
+  return <Tooltip title={expanded ? '' : section.label} placement="right" arrow>{inner}</Tooltip>;
 }
 
 /* ═══════════════════════════════════════════════════════════════════
    Sidebar
-   collapsed prop: only respected for supervisor — counselor is always
-   expanded since the workspace route hides the sidebar entirely instead.
+   Expansion is owned by Layout; accordion preferences remain scoped per role.
    ═══════════════════════════════════════════════════════════════════ */
-export default function Sidebar({ view, onNavigate, collapsed = false }) {
+export default function Sidebar({ view, onNavigate, collapsed = false, onExpand,
+  onPointerEnter, onPointerLeave, onPointerDown, onFocusCapture, onBlurCapture }) {
   const { role } = useAuth();
   const navItems = rolesForNav(role);
 
@@ -337,7 +330,13 @@ export default function Sidebar({ view, onNavigate, collapsed = false }) {
   return (
     <Box
       component="aside"
+      id="primary-sidebar"
       aria-label="Primary navigation"
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onPointerDown={onPointerDown}
+      onFocusCapture={onFocusCapture}
+      onBlurCapture={onBlurCapture}
       sx={{
         width: expanded ? 250 : 56,
         flexShrink: 0,
@@ -351,6 +350,13 @@ export default function Sidebar({ view, onNavigate, collapsed = false }) {
         transition: 'width 180ms cubic-bezier(0.4,0,0.2,1)',
         userSelect: 'none',
         zIndex: 20,
+        '@media (pointer: coarse)': {
+          '& a, & button': { minHeight: 44 },
+        },
+        '@media (prefers-reduced-motion: reduce)': {
+          transition: 'none',
+          '& *': { transition: 'none' },
+        },
       }}
     >
       <Box
@@ -383,15 +389,23 @@ export default function Sidebar({ view, onNavigate, collapsed = false }) {
               <SectionHeader
                 section={section}
                 open={open}
-                onToggle={() => toggleGroup(section.key)}
+                onToggle={() => {
+                  if (!expanded && onExpand) {
+                    onExpand();
+                    if (!open) toggleGroup(section.key);
+                  } else toggleGroup(section.key);
+                }}
                 expanded={expanded}
                 active={section.key === activeSectionKey}
               />
 
               {/* Items are always rendered in the DOM; CSS grid animates open/close */}
               <Box
-                id={`${section.key}-submenu`}
+                id={submenuId(section)}
                 role="group"
+                aria-label={section.label}
+                aria-hidden={!open || !expanded}
+                inert={open && expanded ? undefined : ''}
                 sx={{
                   display: 'grid',
                   gridTemplateRows: open && expanded ? '1fr' : '0fr',

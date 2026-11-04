@@ -5,25 +5,7 @@ import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import WhatsAppTemplateComposer from './WhatsAppTemplateComposer.jsx';
 import WhatsAppConversation from './WhatsAppConversation.jsx';
 
-/* ==========================================================================
-   WHATSAPP SIDEBAR — unified right-side panel for the Agent Workspace.
-   Replaces the previous standalone WhatsApp modal + separate Chat History
-   button/drawer with ONE panel, two sections:
 
-     Conversation — read-only WhatsApp history (WhatsAppConversation.jsx),
-                    fed by a stub data source for now.
-     Templates    — the existing, unmodified template-sending logic
-                    (WhatsAppTemplateComposer.jsx), the same component the
-                    full-screen WhatsAppTemplateDialog modal still uses
-                    elsewhere (e.g. CounselorWorkspace) — nothing here
-                    duplicates or forks that logic.
-
-   A plain flex sibling (not a modal Drawer), so the workspace genuinely
-   shares width with it — width animates 0 → PANEL_WIDTH — rather than an
-   overlay that floats on top. Identity (student name/mobile) comes from the
-   `lead` already loaded in the workspace; there is no second student
-   picker.
-   ========================================================================== */
 
 const WA_GREEN = '#25D366';
 const PANEL_WIDTH = 420;

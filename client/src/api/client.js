@@ -41,4 +41,15 @@ client.interceptors.response.use(
   }
 );
 
+// The key belongs to one user intent, not to similar-looking records. Callers
+// can retain it across retries; one transport retry always reuses that key.
+export const writeWithReceipt = async (method, url, payload, key = crypto.randomUUID()) => {
+  const request = () => client.request({ method, url, data: payload, headers: { 'Idempotency-Key': key } });
+  try { return await request(); }
+  catch (error) {
+    if (!error.response || error.response.status >= 500) return request();
+    throw error;
+  }
+};
+
 export default client;

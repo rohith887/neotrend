@@ -192,6 +192,7 @@ const PRESET_CONTEXT_LABEL = {
   'p1Leads':              'Hot Leads (P1)',
   'qualifiedLeads':       'Qualified Leads',
   'readyForRegistration': 'Ready for Registration',
+  'notReachableLeads':    'Not Reachable',
   'droppedLeads':         'Dropped Leads',
   'rnrLeads':             'RNR Leads',
   'rnr6PlusLeads':        'RNR 6+ Leads',
@@ -240,6 +241,7 @@ export default function AssignedLeadsDrawer({ open, onClose, preset, onOpenLead,
   // Core color-continuity: derive which KPI color identity applies based on
   // the active preset so the drawer reads as part of that KPI's context.
   const activePresetKey = useMemo(() => {
+    if (preset?.bucket) return preset.bucket;
     if (preset?.dropStatus === 'dropped') return 'droppedLeads';
     if (preset?.priority === 'P1') return 'p1Leads';
     if (preset?.rnr === 'current') return 'rnrLeads';
@@ -318,6 +320,7 @@ export default function AssignedLeadsDrawer({ open, onClose, preset, onOpenLead,
     const rnrFilter = preset?.rnr || presetRnrMode || '';
     try {
       const d = await fetchAssignedLeads({
+        bucket: preset?.bucket || undefined,
         page,
         pageSize: PAGE_SIZE,
         search: debounced || undefined,
@@ -408,7 +411,7 @@ export default function AssignedLeadsDrawer({ open, onClose, preset, onOpenLead,
   // KPI opened, falling back to the lead's actual current work type for
   // contexts that are not a work type themselves — notably the RNR 6+ bucket,
   // which is a lifetime-history filter and must never force an "RNR" label.
-  const presetCtxType = contextWorkType(preset || {});
+  const presetCtxType = preset?.bucket === 'pendingCallbacks' ? 'Callback' : contextWorkType(preset || {});
   const showWorkType = Boolean(presetCtxType) || preset?.rnr === 'escalated';
 
   return (
