@@ -22,7 +22,6 @@ import PhoneDisabledIcon from '@mui/icons-material/PhoneDisabled';
 import PersonOffIcon from '@mui/icons-material/PersonOff';
 import SendIcon from '@mui/icons-material/Send';
 import VerifiedIcon from '@mui/icons-material/Verified';
-import VisibilityIcon from '@mui/icons-material/Visibility';
 import { useToast } from '../context/ToastContext.jsx';
 import { CALL_ACTIVE, useAgent } from '../context/AgentContext.jsx';
 import { useCachedFetch } from '../context/CacheContext.jsx';
@@ -43,30 +42,8 @@ import {
 } from '../api/dashboard.js';
 
 
-// Approved color system — each KPI carries a distinct identity; primary
-// workflow buttons use brand indigo; secondary/utility actions are neutral.
-const BRAND = '#0f766e';
-const BRAND_HOVER = '#115e59';
-const GRAY_LINE = '#e5e7eb';
-
-// Brand filled primary overrides (Resume / Next Best Action workflow CTAs).
-const primaryBrandSx = {
-  bgcolor: BRAND,
-  color: '#ffffff',
-  boxShadow: 'none',
-  '&:hover': { bgcolor: BRAND_HOVER, boxShadow: 'none' },
-};
-
-// Neutral white/gray "outlined secondary" overrides (View / Clear / utility).
-const secondaryNeutralSx = {
-  color: 'text.secondary',
-  bgcolor: '#ffffff',
-  borderColor: GRAY_LINE,
-  '&:hover': { borderColor: '#cbd5e1', bgcolor: '#f9fafb', color: 'text.primary' },
-};
-
-// Work Queue: the Resume action inherits the row's work type identity —
-// Callback → Deep Orange, RNR → Deep Purple. Never a universal blue.
+// Work Queue: each row has one action, Resume, which takes the colour of its
+// queue tab and type pill: Callback → deep orange, RNR → slate, Not Reachable → violet.
 const WORK_TYPE_RESUME = {
   Callback: { bgcolor: '#C2410C', color: '#ffffff', '&:hover': { bgcolor: '#9A3412' }, '&:focus-visible': { outlineColor: '#C2410C' } },
   RNR:      { bgcolor: '#475569', color: '#ffffff', '&:hover': { bgcolor: '#334155' }, '&:focus-visible': { outlineColor: '#475569' } },
@@ -138,7 +115,8 @@ const KPI_DEFS = [
   { key: 'pendingCallbacks',     label: 'Pending Callbacks', icon: <EventAvailableIcon sx={{ fontSize: 16 }} />,       tone: 'warning', preset: { bucket: 'pendingCallbacks' } },
   // RNRs — RNR KPI: leads with >= 6 LIFETIME RNR attempts BY this agent.
   // (The current daily RNR workload lives in the table's RNR tab, not here.)
-  { key: 'rnrLeads',             label: 'RNRs',             icon: <PhoneMissedIcon sx={{ fontSize: 16 }} />,            tone: 'rnr',     preset: { bucket: 'rnrLeads', rnr: 'escalated' } },
+  { key: 'rnrLeads',             label: 'RNR 6+',           icon: <PhoneMissedIcon sx={{ fontSize: 16 }} />,            tone: 'rnr',     preset: { bucket: 'rnrLeads', rnr: 'escalated' },
+    hint: 'Leads you have marked RNR 6 or more times in total (all days). This is not today\'s RNR queue: that is the RNRs tab below.' },
   // Not Reachable — latest disposition is "Switched Off / Not Reachable".
   // A SEPARATE queue from RNRs, with its own independent daily cap.
   { key: 'notReachableLeads',    label: 'Not Reachable',  icon: <PhoneDisabledIcon sx={{ fontSize: 16 }} />,               tone: 'notreachable', preset: { bucket: 'notReachableLeads', rnr: 'not-reachable' } },
@@ -412,7 +390,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
                 tabIndex={0}
                 onClick={() => handleKpiClick(kpi)}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleKpiClick(kpi); } }}
-                title={`Open ${kpi.label.toLowerCase()} in Assigned Leads`}
+                title={kpi.hint ? `${kpi.hint}\nClick to open them in Assigned Leads.` : `Open ${kpi.label.toLowerCase()} in Assigned Leads`}
                 sx={{
                   position: 'relative',
                   display: 'flex',
@@ -690,21 +668,13 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
                           </TableCell>
                           <TableCell sx={{ whiteSpace: 'nowrap', py: 0.625, px: 1, width: '1%' }} align="right">
                             <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
-                              <SecondaryButton
-                                size="small"
-                                startIcon={<VisibilityIcon sx={{ fontSize: 12 }} />}
-                                onClick={() => openLead(c.id)}
-                                disabled={fetchingLead}
-                                sx={{ minHeight: 30, fontSize: 12, px: 1.25, ...secondaryNeutralSx }}
-                              >
-                                View
-                              </SecondaryButton>
                               <PrimaryButton
                                 size="small"
                                 startIcon={<AutorenewIcon sx={{ fontSize: 12 }} />}
                                 onClick={() => openLead(c.id)}
                                 disabled={fetchingLead}
-                                sx={{ minHeight: 30, fontSize: 12, px: 1.25, ...primaryBrandSx }}
+                                title="Open this lead in the Call Workspace"
+                                sx={{ minHeight: 30, fontSize: 12, px: 1.25, ...WORK_TYPE_RESUME.Callback }}
                               >
                                 Resume
                               </PrimaryButton>
@@ -793,20 +763,12 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
                         </TableCell>
                         <TableCell sx={{ whiteSpace: 'nowrap', py: 0.625, px: 1, width: '1%' }} align="right">
                           <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
-                            <SecondaryButton
-                              size="small"
-                              startIcon={<VisibilityIcon sx={{ fontSize: 12 }} />}
-                              onClick={() => openLead(r.id)}
-                              disabled={fetchingLead}
-                              sx={{ minHeight: 30, fontSize: 12, px: 1.25, ...secondaryNeutralSx }}
-                            >
-                              View
-                            </SecondaryButton>
                             <PrimaryButton
                               size="small"
                               startIcon={<AutorenewIcon sx={{ fontSize: 12 }} />}
                               onClick={() => openLead(r.id)}
                               disabled={fetchingLead}
+                              title="Open this lead in the Call Workspace"
                               sx={{ minHeight: 30, fontSize: 12, px: 1.25, ...WORK_TYPE_RESUME.RNR }}
                             >
                               Resume
@@ -896,20 +858,12 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
                         </TableCell>
                         <TableCell sx={{ whiteSpace: 'nowrap', py: 0.625, px: 1, width: '1%' }} align="right">
                           <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
-                            <SecondaryButton
-                              size="small"
-                              startIcon={<VisibilityIcon sx={{ fontSize: 12 }} />}
-                              onClick={() => openLead(r.id)}
-                              disabled={fetchingLead}
-                              sx={{ minHeight: 30, fontSize: 12, px: 1.25, ...secondaryNeutralSx }}
-                            >
-                              View
-                            </SecondaryButton>
                             <PrimaryButton
                               size="small"
                               startIcon={<AutorenewIcon sx={{ fontSize: 12 }} />}
                               onClick={() => openLead(r.id)}
                               disabled={fetchingLead}
+                              title="Open this lead in the Call Workspace"
                               sx={{ minHeight: 30, fontSize: 12, px: 1.25, ...WORK_TYPE_RESUME['Not Reachable'] }}
                             >
                               Resume

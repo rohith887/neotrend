@@ -422,38 +422,48 @@ export default function Layout() {
                       setDialerOpen(true);
                     }
                   }}
-                  title={phone.error || 'Softphone registration status — click to open the dialer pad'}
+                  title={phone.error
+                    ? `Phone registration error: ${phone.error} (click to open the dialer pad)`
+                    : 'Softphone registration status (click to open the dialer pad)'}
                   sx={{
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 0.5,
+                    maxWidth: 360,
+                    minWidth: 0,
                     fontSize: 12,
                     fontWeight: 700,
                     px: 1,
                     py: 0.5,
                     borderRadius: '999px',
+                    border: 1,
                     cursor: 'pointer',
-                    color: phone.state === 'registered'
-                      ? 'success.dark'
-                      : phone.state === 'connecting'
-                        ? 'text.secondary'
-                        : 'error.main',
-                    bgcolor: phone.state === 'registered'
-                      ? 'success.soft'
-                      : phone.state === 'connecting'
-                        ? 'grey.100'
-                        : 'error.soft',
+                    // registered → green · connecting → neutral · offline (not registered, no error) → amber ·
+                    // registration error → red, with the error text shown in the chip itself.
+                    color: phone.state === 'registered' ? 'success.dark'
+                      : phone.state === 'connecting' ? 'text.secondary'
+                        : phone.error ? 'error.main' : 'warning.dark',
+                    bgcolor: phone.state === 'registered' ? 'success.soft'
+                      : phone.state === 'connecting' ? 'action.hover'
+                        : phone.error ? 'error.soft' : 'warning.soft',
+                    borderColor: phone.state === 'registered' ? 'success.border'
+                      : phone.state === 'connecting' ? 'divider'
+                        : phone.error ? 'error.border' : 'warning.border',
                     '&:hover': { filter: 'brightness(0.97)' },
                   }}
                 >
-                  <SipIcon sx={{ fontSize: 14 }} />
-                  {phone.state === 'registered'
-                    ? `Phone ${phone.extension || ''}`.trim()
-                    : phone.state === 'connecting'
-                      ? 'Phone connecting…'
-                      : phone.error
-                        ? 'Phone offline'
-                        : 'Phone offline'}
+                  <SipIcon sx={{ fontSize: 14, flexShrink: 0 }} />
+                  {phone.state === 'registered' ? (
+                    `Phone ${phone.extension || ''}`.trim()
+                  ) : phone.state === 'connecting' ? (
+                    'Phone connecting…'
+                  ) : phone.error ? (
+                    <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      Phone error: <Box component="span" sx={{ fontWeight: 500 }}>{phone.error}</Box>
+                    </Box>
+                  ) : (
+                    'Phone offline'
+                  )}
                 </Box>
               )}
               <GlossyActionButton

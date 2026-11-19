@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Avatar, Badge, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Divider, IconButton, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
-import { alpha } from '@mui/material/styles';
+import { alpha, useTheme } from '@mui/material/styles';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
@@ -22,9 +22,9 @@ import logo from '../assets/tasa-logo.png';
 // Each item keeps its own identity color (the "precision" look from the old
 // pill nav) — applied only as a soft glossy tint on the active item, never a
 // solid permanent fill, so Alerts reads the same as the other two until it's
-// actually the active view.
+// actually the active view. `color: null` means the theme's primary (teal).
 const AGENT_NAV = [
-  { id: 'dashboard', label: 'Dashboard', color: '#800000', icon: <SpeedIcon sx={{ fontSize: 16 }} /> },
+  { id: 'dashboard', label: 'Dashboard', color: null, icon: <SpeedIcon sx={{ fontSize: 16 }} /> },
   { id: 'workspace', label: 'Call Workspace', color: '#166534', icon: <PhoneInTalkIcon sx={{ fontSize: 16 }} /> },
   { id: 'alerts', label: 'Alerts', color: '#DC2626', icon: <NotificationsIcon sx={{ fontSize: 16 }} /> },
 ];
@@ -32,6 +32,7 @@ const AGENT_NAV = [
 export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinned, agentView, agentNavigate, agentWorkspaceLoading, onAgentRefresh }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const theme = useTheme();
 
   const name      = user ? [user.firstName, user.lastName].filter(Boolean).join(' ') || 'Supervisor' : 'Supervisor';
   const roleCode  = getRoleCode(user) || 'supervisor';
@@ -140,6 +141,7 @@ export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinne
           <Box component="nav" aria-label="Agent views" sx={{ display: 'flex', alignItems: 'center', gap: 0.625, flexShrink: 0 }}>
             {AGENT_NAV.map((item) => {
               const active = agentView === item.id;
+              const color = item.color || theme.palette.primary.main;
               return (
                 <Box
                   component="button"
@@ -160,19 +162,19 @@ export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinne
                     fontSize: 13,
                     fontWeight: active ? 700 : 500,
                     cursor: 'pointer',
-                    color: active ? item.color : 'text.secondary',
+                    color: active ? color : 'text.secondary',
                     background: active
-                      ? `linear-gradient(180deg, ${alpha(item.color, 0.16)}, ${alpha(item.color, 0.08)})`
+                      ? `linear-gradient(180deg, ${alpha(color, 0.16)}, ${alpha(color, 0.08)})`
                       : 'transparent',
-                    borderColor: active ? alpha(item.color, 0.35) : 'transparent',
-                    boxShadow: active ? `inset 0 1px 0 ${alpha('#ffffff', 0.6)}, 0 1px 2px ${alpha(item.color, 0.15)}` : 'none',
+                    borderColor: active ? alpha(color, 0.35) : 'transparent',
+                    boxShadow: active ? `inset 0 1px 0 ${alpha('#ffffff', 0.6)}, 0 1px 2px ${alpha(color, 0.15)}` : 'none',
                     transition: 'color 120ms ease, border-color 120ms ease, background 120ms ease, box-shadow 120ms ease',
                     '&:hover': {
-                      color: item.color,
-                      borderColor: alpha(item.color, active ? 0.35 : 0.2),
+                      color,
+                      borderColor: alpha(color, active ? 0.35 : 0.2),
                       background: active
-                        ? `linear-gradient(180deg, ${alpha(item.color, 0.16)}, ${alpha(item.color, 0.08)})`
-                        : alpha(item.color, 0.06),
+                        ? `linear-gradient(180deg, ${alpha(color, 0.16)}, ${alpha(color, 0.08)})`
+                        : alpha(color, 0.06),
                     },
                   }}
                 >
@@ -188,12 +190,13 @@ export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinne
           </Box>
         )}
 
-        {/* ── Right: Live/Refresh (agent) + alerts bell (supervisor) + user profile menu ── */}
+        {/* ── Right: Live/Refresh (agent) + alerts bell (supervisor) + user profile menu.
+             Refresh only refreshes the dashboard, so it only shows there (Alerts has its own). ── */}
         <Box sx={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 1.25, flexShrink: 0 }}>
           {isAgent && (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
               <StatusChip status="Live" tone="success" dot pulse />
-              <Box
+              {agentView === 'dashboard' && <Box
                 component="button"
                 type="button"
                 aria-label="Refresh dashboard"
@@ -218,7 +221,7 @@ export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinne
               >
                 <RefreshIcon sx={{ fontSize: 13 }} />
                 Refresh
-              </Box>
+              </Box>}
             </Box>
           )}
           {(isSupervisor || isCounselor) && (
