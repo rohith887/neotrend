@@ -128,6 +128,9 @@ const KPI_TRACK_SX = {
     xs: 'repeat(3, minmax(0, 1fr))',
     sm: 'repeat(5, minmax(0, 1fr))',
     lg: `repeat(${KPI_DEFS.length}, minmax(0, 1fr))`,
+    // From 1366px up every column is at least as wide as its one-line label (the rest is shared equally),
+    // so no label wraps and all numbers sit on one baseline.
+    '@media (min-width:1366px)': { gridTemplateColumns: `repeat(${KPI_DEFS.length}, minmax(max-content, 1fr))` },
   },
   gap: '12px',
 };
@@ -512,7 +515,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
                   <Box sx={{ fontSize: 20, fontWeight: 700, lineHeight: 1.02, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
                     {summaryLoading ? '…' : value}
                   </Box>
-                  <Box sx={{ mt: 0.25, fontSize: 10.5, lineHeight: 1.15, fontWeight: 500, color: 'text.secondary', whiteSpace: 'normal' }}>
+                  <Box sx={{ mt: 0.25, fontSize: 10.5, lineHeight: 1.15, fontWeight: 500, color: 'text.secondary', whiteSpace: 'normal', minHeight: '2.3em', '@media (min-width:1366px)': { whiteSpace: 'nowrap', minHeight: 0 } }}>
                     {kpi.label}
                   </Box>
                 </Box>

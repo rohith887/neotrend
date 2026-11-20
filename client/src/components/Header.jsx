@@ -132,7 +132,7 @@ export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinne
         borderColor: 'divider',
         display: 'flex',
         alignItems: 'center',
-        px: '18px',
+        px: isAgent ? '24px' : '18px', // agent pages use 24px page padding; the header matches it
         gap: 2,
       }}
     >

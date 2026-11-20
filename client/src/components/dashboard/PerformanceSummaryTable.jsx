@@ -63,7 +63,7 @@ const TONE = {
 const fmt = (n) => (n ?? 0).toLocaleString('en-GB');
 
 // Comfortable cells — the Agent Dashboard default.
-const cell = { px: 1.75, py: 0.875, fontSize: 13.5, lineHeight: 1.25 };
+const baseCell = { px: 1.75, py: 0.875, fontSize: 13.5, lineHeight: 1.25 };
 
 const SummarySkeleton = () => (
   <Box sx={{ px: 2, py: 1 }} role="status" aria-label="Loading performance summary">
@@ -195,12 +195,17 @@ const cellClickSx = {
   '&:hover': { bgcolor: 'primary.soft' },
 };
 
-const ComfortableSummaryTable = ({ data, maxHeight, onCellClick }) => (
+// Below ~1440px the cohesive dashboard card is narrow: tighten the horizontal cell padding so all
+// five columns fit without a horizontal scrollbar.
+const TIGHT_BP = '@media (max-width:1439.95px)';
+const ComfortableSummaryTable = ({ data, maxHeight, onCellClick, tight = false }) => {
+  const cell = tight ? { ...baseCell, [TIGHT_BP]: { px: 0.75 } } : baseCell;
+  return (
   <TableContainer sx={{ height: '100%', minHeight: 0, maxHeight, overflowX: 'auto', overflowY: 'auto' }}>
     <Table size="small" stickyHeader sx={{ minWidth: 0, tableLayout: 'auto' }} aria-label="Performance summary">
       <TableHead>
         <TableRow>
-          <TableCell sx={{ ...cell, fontWeight: 600, whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>Period</TableCell>
+          <TableCell sx={{ ...cell, ...(tight ? { pl: 2, [TIGHT_BP]: { px: 0.75, pl: 2 } } : {}), fontWeight: 600, whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>Period</TableCell>
           {METRICS.map((m) => (
             <TableCell key={m.key} align="right" sx={{ ...cell, whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, justifyContent: 'flex-end' }}>
@@ -247,6 +252,7 @@ const ComfortableSummaryTable = ({ data, maxHeight, onCellClick }) => (
                 sx={{
                   ...cell,
                   pl: p.isToday ? 1.375 : cell.px,
+                  ...(tight ? { pl: p.isToday ? 1.875 : 2, [TIGHT_BP]: { pl: p.isToday ? 1.875 : 2, pr: 0.75 } } : {}),
                   whiteSpace: 'nowrap',
                   fontWeight: p.isToday ? 700 : SUMMARY_KEYS.has(p.key) ? 600 : 400,
                   color: p.isToday ? 'primary.main' : 'text.primary',
@@ -278,7 +284,8 @@ const ComfortableSummaryTable = ({ data, maxHeight, onCellClick }) => (
       </TableBody>
     </Table>
   </TableContainer>
-);
+  );
+};
 
 
 export default function PerformanceSummaryTable({ data = null, loading = false, actions, tableMaxHeight = 400, filter = null, compact = false, onCellClick = null, cohesive = false }) {
@@ -330,7 +337,7 @@ export default function PerformanceSummaryTable({ data = null, loading = false, 
       ) : compact ? (
         <CompactSummaryTable data={data} maxHeight={tableMaxHeight} />
       ) : (
-        <ComfortableSummaryTable data={data} maxHeight={tableMaxHeight} onCellClick={onCellClick} />
+        <ComfortableSummaryTable data={data} maxHeight={tableMaxHeight} onCellClick={onCellClick} tight={cohesive} />
       )}
     </AppCard>
   );

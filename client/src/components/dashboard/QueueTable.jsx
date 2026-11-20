@@ -145,7 +145,7 @@ export default function QueueTable({
   return (
     <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {/* ── Search + sort ── */}
-      <Box sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1, px: 1.25, py: 0.75, borderBottom: 1, borderColor: 'divider' }}>
+      <Box sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1, px: 1.25, pt: '18px', pb: 0.75, borderBottom: 1, borderColor: 'divider' }}>
         <SearchField
           value={query}
           onChange={(e) => setQuery(e.target.value)}
