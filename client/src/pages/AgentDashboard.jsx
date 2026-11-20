@@ -7,6 +7,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { darken } from '@mui/material/styles';
 import ContactsIcon from '@mui/icons-material/Contacts';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import LocalFireDepartmentIcon from '@mui/icons-material/LocalFireDepartment';
@@ -128,7 +129,7 @@ const KPI_TRACK_SX = {
     sm: 'repeat(5, minmax(0, 1fr))',
     lg: `repeat(${KPI_DEFS.length}, minmax(0, 1fr))`,
   },
-  gap: 0.75,
+  gap: '12px',
 };
 
 // Client-side sorts over the rows already loaded. "Stalest first" puts the lead that has waited
@@ -433,17 +434,17 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
   const notReachableTotal = notReachableQueue?.total ?? notReachableRows.length;
 
   return (
-    <Box sx={{ height: '100%', minHeight: 0, overflowY: 'auto', p: '12px 18px 20px', display: 'flex', flexDirection: 'column' }}>
+    <Box sx={(t) => ({ height: '100%', minHeight: 0, overflowY: 'auto', p: '24px', display: 'flex', flexDirection: 'column', gap: '16px', bgcolor: darken(t.palette.background.default, t.palette.mode === 'dark' ? 0 : 0.025) })}>
 
       {/* ── 1 · Compact top action bar ── */}
       {summaryError && (
-        <Alert severity="error" sx={{ mb: 1.25, flexShrink: 0 }} action={<SecondaryButton size="small" onClick={refresh}>Retry</SecondaryButton>}>
+        <Alert severity="error" sx={{ flexShrink: 0 }} action={<SecondaryButton size="small" onClick={refresh}>Retry</SecondaryButton>}>
           {summaryError}
         </Alert>
       )}
 
       {/* ── 2 · Next Best Action — compact strip ── */}
-      <Box sx={{ mb: 1.25, flexShrink: 0 }}>
+      <Box sx={{ flexShrink: 0 }}>
         <NextBestActionCard
           action={nextAction}
           student={lead}
@@ -456,7 +457,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
       </Box>
 
       {/* Compact workload shortcuts: all cards visible, no carousel. */}
-      <Box sx={{ ...KPI_STRIP_SX, mb: 1.25, flexShrink: 0 }} aria-label="Workload shortcuts">
+      <Box sx={{ ...KPI_STRIP_SX, flexShrink: 0 }} aria-label="Workload shortcuts">
         <Box sx={KPI_TRACK_SX}>
           {KPI_DEFS.map((kpi) => {
             const value = summary?.[kpi.key] ?? 0;
@@ -484,7 +485,8 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
                   bgcolor: 'background.paper',
                   border: '1px solid',
                   borderColor: active ? 'text.disabled' : 'divider',
-                  borderRadius: 1.25,
+                  borderRadius: '12px',
+                  boxShadow: (t) => t.shadows[1],
                   transition: 'border-color 150ms ease, background-color 150ms ease',
                   '&:hover': { bgcolor: 'action.hover', borderColor: 'text.disabled' },
                   '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 0 },
@@ -526,11 +528,10 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
         sx={{
           display: 'grid',
           gridTemplateColumns: { xs: '1fr', lg: '11fr 9fr' },
-          gap: 1.25,
+          gap: '16px',
           alignItems: 'stretch',
-          flex: '1 1 auto',
-          minHeight: 0,
-          maxHeight: 'calc(100vh - 260px)',
+          flex: '0 0 auto',
+          height: 'clamp(420px, calc(100vh - 300px), 480px)',
           overflow: 'hidden',
         }}
         aria-label="Work queues and performance"
@@ -547,14 +548,15 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
             minHeight: 0,
             border: 1,
             borderColor: 'divider',
-            borderRadius: 1.5,
+            borderRadius: '12px',
             bgcolor: 'background.paper',
+            boxShadow: (t) => t.shadows[1],
             overflow: 'hidden',
           }}
         >
           {/* Queue switcher: button-style tabs. Purely a display toggle; each queue keeps its own data and count. */}
-          <Box sx={{ px: 1.25, pt: 1.25, pb: 0.75, flexShrink: 0 }}>
-            <Box role="tablist" aria-label="Work queues" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+          <Box sx={{ height: 48, px: 2, display: 'flex', alignItems: 'center', borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
+            <Box role="tablist" aria-label="Work queues" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'nowrap', width: '100%' }}>
               <QueueTabButton
                 label="Callbacks"
                 icon={<EventAvailableIcon />}
@@ -661,7 +663,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
 
         {/* ── Performance Summary ── */}
         <Box sx={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <PerformanceSummaryTable data={performance} loading={!performance} subtitle={null} tableMaxHeight={400} onCellClick={handlePerformanceCellClick} />
+          <PerformanceSummaryTable cohesive data={performance} loading={!performance} subtitle={null} tableMaxHeight={400} onCellClick={handlePerformanceCellClick} />
         </Box>
       </Box>
 

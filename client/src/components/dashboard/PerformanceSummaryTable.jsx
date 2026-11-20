@@ -281,7 +281,7 @@ const ComfortableSummaryTable = ({ data, maxHeight, onCellClick }) => (
 );
 
 
-export default function PerformanceSummaryTable({ data = null, loading = false, actions, tableMaxHeight = 400, filter = null, compact = false, onCellClick = null }) {
+export default function PerformanceSummaryTable({ data = null, loading = false, actions, tableMaxHeight = 400, filter = null, compact = false, onCellClick = null, cohesive = false }) {
   const periodChip = compact && !loading && data ? (
     <Chip size="small" label={`${PERIODS.length} periods`} sx={{ height: 20, fontSize: 11 }} />
   ) : undefined;
@@ -296,8 +296,9 @@ export default function PerformanceSummaryTable({ data = null, loading = false, 
           {actions ?? periodChip}
         </Box>
       }
-      sx={{ width: '100%', minWidth: 0, boxShadow: 'none' }}
-      contentSx={compact ? { p: 0 } : undefined}
+      sx={{ width: '100%', minWidth: 0, boxShadow: cohesive ? (t) => t.shadows[1] : 'none' }}
+      headerSx={cohesive ? { height: 48, px: 2, py: 0, alignItems: 'center', borderBottom: 1, borderColor: 'divider' } : undefined}
+      contentSx={compact ? { p: 0 } : cohesive ? { p: 0, display: 'flex', flexDirection: 'column', minHeight: 0 } : undefined}
     >
       {loading ? (
         <SummarySkeleton />

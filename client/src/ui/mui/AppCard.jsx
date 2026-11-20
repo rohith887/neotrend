@@ -9,6 +9,7 @@ export default function AppCard({
   children,
   sx,
   contentSx,
+  headerSx,
   ...rest
 }) {
   return (
@@ -31,6 +32,7 @@ export default function AppCard({
             px: 2.5,
             pt: 2,
             pb: 0.5,
+            ...headerSx,
           }}
         >
           <Box sx={{ minWidth: 0 }}>

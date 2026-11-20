@@ -227,10 +227,10 @@ export default function NextBestActionCard({
     <Card
       role="region"
       aria-label="Next best action"
-      sx={{ display: 'flex', overflow: 'hidden', boxShadow: 'none' }}
+      sx={(t) => ({ display: 'flex', overflow: 'hidden', boxShadow: t.shadows[1] })}
     >
-      <Box aria-hidden="true" sx={{ width: 3, flexShrink: 0, bgcolor: tone.main }} />
-      <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', gap: 1.25, px: 1.25, py: 0.25, minWidth: 0 }}>
+      <Box aria-hidden="true" sx={{ width: 2, flexShrink: 0, bgcolor: tone.main }} />
+      <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', gap: 1.25, px: 2, py: 0.25, minWidth: 0 }}>
         <Box
           aria-hidden="true"
           sx={{
