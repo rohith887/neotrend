@@ -10,6 +10,7 @@ import { useToast } from '../context/ToastContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import StatusChip from '../ui/mui/StatusChip.jsx';
 import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
+import { QueueTabButton } from './dashboard/QueueTable.jsx';
 import { useAgent } from '../context/AgentContext.jsx';
 import {
   fetchNotifications,
@@ -90,30 +91,6 @@ const stripMention = (body, user) => {
   }
   return text;
 };
-
-// Same tab look as the dashboard queue tabs (Callbacks / RNRs / Not Reachable).
-function QueueTab({ label, count, active, onClick }) {
-  const color = '#0f766e';
-  return (
-    <Box
-      role="tab"
-      aria-selected={active}
-      tabIndex={0}
-      onClick={onClick}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } }}
-      sx={{
-        display: 'flex', alignItems: 'center', gap: 0.625, cursor: 'pointer',
-        px: 1.25, py: 0.875, borderRadius: '8px 8px 0 0',
-        borderBottom: '2px solid', borderBottomColor: active ? color : 'transparent',
-        bgcolor: active ? 'action.hover' : 'transparent',
-        '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
-      }}
-    >
-      <Typography component="span" sx={{ fontSize: 13.5, fontWeight: 700, color: active ? 'text.primary' : 'text.secondary' }}>{label}</Typography>
-      <Chip size="small" label={count} sx={{ height: 17, minWidth: 22, borderRadius: '8px', fontSize: 10, fontWeight: 700, bgcolor: 'primary.soft', color }} />
-    </Box>
-  );
-}
 
 export default function AlertsPanel({ onGoToWorkspace, onOpenLead, alertTypes = null, canOverrideLogout = false, canApproveDrop = false }) {
   const [pane, setPane] = useState('all');
@@ -409,11 +386,11 @@ export default function AlertsPanel({ onGoToWorkspace, onOpenLead, alertTypes = 
       )}
 
       <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0, border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper', overflow: 'hidden' }}>
-        <Box sx={{ px: 1, pt: 1, borderBottom: '1px solid', borderColor: 'divider', flexShrink: 0 }}>
-          <Box role="tablist" aria-label="Alert filters" sx={{ display: 'flex', alignItems: 'flex-end', gap: 0.5 }}>
-            <QueueTab label="All" count={visibleItems.length} active={pane === 'all'} onClick={() => setPane('all')} />
-            <QueueTab label="Unread" count={unreadItems.length} active={pane === 'unread'} onClick={() => setPane('unread')} />
-            <QueueTab label="Read" count={readItems.length} active={pane === 'read'} onClick={() => setPane('read')} />
+        <Box sx={{ px: 1.25, py: 1, flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
+          <Box role="tablist" aria-label="Alert filters" sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+            <QueueTabButton label="All" color="#0f766e" count={visibleItems.length} active={pane === 'all'} onClick={() => setPane('all')} />
+            <QueueTabButton label="Unread" color="#0f766e" count={unreadItems.length} active={pane === 'unread'} onClick={() => setPane('unread')} />
+            <QueueTabButton label="Read" color="#0f766e" count={readItems.length} active={pane === 'read'} onClick={() => setPane('read')} />
           </Box>
         </Box>
 

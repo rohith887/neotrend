@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Box, Card, Chip, Typography } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
 import BoltIcon from '@mui/icons-material/Bolt';
 import CallMadeIcon from '@mui/icons-material/CallMade';
@@ -58,8 +59,8 @@ const TONES = {
 const ACCENTS = {
   [NBA_VARIANT.ACTIVE_CALL]: { tone: 'info',    icon: <PhoneInTalkIcon sx={{ fontSize: 18 }} />,         typeLabel: 'Active Call',    pulse: true },
   [NBA_VARIANT.CALLBACK]:    { tone: 'warning', icon: <AutorenewIcon sx={{ fontSize: 18 }} />,           typeLabel: 'Callback',       pulse: true },
-  [NBA_VARIANT.READY]:       { tone: 'success', icon: <CallMadeIcon sx={{ fontSize: 18 }} />,            typeLabel: 'Ready to Call',  pulse: true },
-  [NBA_VARIANT.CLEAR]:       { tone: 'neutral', icon: <CheckCircleOutlinedIcon sx={{ fontSize: 18 }} />, typeLabel: 'All Clear',      pulse: false },
+  [NBA_VARIANT.READY]:       { tone: 'success', icon: <CallMadeIcon sx={{ fontSize: 18 }} />,            typeLabel: null,            pulse: true },
+  [NBA_VARIANT.CLEAR]:       { tone: 'neutral', icon: <CheckCircleOutlinedIcon sx={{ fontSize: 18 }} />, typeLabel: null,            pulse: false },
   [NBA_VARIANT.LOADING]:     { tone: 'neutral', icon: <HourglassBottomIcon sx={{ fontSize: 18 }} />,     typeLabel: 'Loading',        pulse: false },
 };
 
@@ -101,7 +102,8 @@ const isOverdue = (iso) => !!iso && new Date(iso).getTime() < Date.now();
  * @param {string}  props.variant        Optional explicit variant override
  * @param {boolean} props.disabled       Disables the CTA (e.g. while a lead is being fetched)
  * @param {fn}      props.onAction       CTA click for callback / ready / clear variants
- * @param {fn}      props.onReturnToCall CTA click for the active-call variant
+ * @param {number}  props.readyCount     Leads ready to call (shown when no lead is loaded)
+ * @param {fn}      props.onReturnToCall CTA click for the active-call variant and for "Continue"
  */
 export default function NextBestActionCard({
   action,
@@ -109,6 +111,7 @@ export default function NextBestActionCard({
   student,
   variant: variantProp,
   disabled = false,
+  readyCount = null,
   onAction,
   onReturnToCall,
 }) {
@@ -132,25 +135,30 @@ export default function NextBestActionCard({
 
   const overdue = variant === NBA_VARIANT.CALLBACK && isOverdue(action?.dueAt);
 
+  // A lead is already loaded in the workspace: the next step is to continue it, not to fetch another.
+  const continueLead = !!student && !callActive && (variant === NBA_VARIANT.READY || variant === NBA_VARIANT.CLEAR);
+
   const ctaLabel =
-    variant === NBA_VARIANT.ACTIVE_CALL ? 'Return to Call'
+    continueLead ? 'Continue'
+      : variant === NBA_VARIANT.ACTIVE_CALL ? 'Return to Call'
       : variant === NBA_VARIANT.CALLBACK ? 'Resume'
       : variant === NBA_VARIANT.READY ? (action?.action === 'call' ? 'Call Now' : 'Fetch Next')
       : variant === NBA_VARIANT.CLEAR ? 'Open Workspace'
       : '…';
 
   const ctaIcon =
-    variant === NBA_VARIANT.ACTIVE_CALL ? <ArrowBackIcon sx={{ fontSize: 15 }} />
+    continueLead ? <ArrowForwardIcon sx={{ fontSize: 15 }} />
+      : variant === NBA_VARIANT.ACTIVE_CALL ? <ArrowBackIcon sx={{ fontSize: 15 }} />
       : variant === NBA_VARIANT.CALLBACK ? <CallReceivedIcon sx={{ fontSize: 15 }} />
       : variant === NBA_VARIANT.READY ? (action?.action === 'call' ? <CallMadeIcon sx={{ fontSize: 15 }} /> : <BoltIcon sx={{ fontSize: 15 }} />)
       : variant === NBA_VARIANT.CLEAR ? <LogoutIcon sx={{ fontSize: 15 }} />
       : undefined;
 
-  const handleCtaClick = variant === NBA_VARIANT.ACTIVE_CALL ? onReturnToCall : onAction;
+  const handleCtaClick = (variant === NBA_VARIANT.ACTIVE_CALL || continueLead) ? onReturnToCall : onAction;
   const ctaDisabled =
-    disabled ||
+    (disabled && !continueLead) ||
     variant === NBA_VARIANT.LOADING ||
-    (variant === NBA_VARIANT.ACTIVE_CALL && typeof onReturnToCall !== 'function');
+    ((variant === NBA_VARIANT.ACTIVE_CALL || continueLead) && typeof onReturnToCall !== 'function');
 
   const studentName =
     variant === NBA_VARIANT.ACTIVE_CALL
@@ -160,7 +168,19 @@ export default function NextBestActionCard({
   let title;
   const meta = [];
 
-  switch (variant) {
+  const countryOf = (st) => {
+    const c = st?.countryPreferred;
+    if (c && typeof c === 'object' && c.name) return c.name;
+    if (typeof c === 'string' && !/^[a-f\d]{24}$/i.test(c)) return c;
+    const pc = st?.preferredCountries?.[0]?.country;
+    return pc && typeof pc === 'object' ? pc.name || '' : '';
+  };
+
+  if (continueLead) {
+    title = `Continue with ${student.studentName || 'your current lead'}`;
+    const detail = [countryOf(student), student.intake].filter(Boolean).join(' - ');
+    if (detail) meta.push(<span key="d">{detail}</span>);
+  } else switch (variant) {
     case NBA_VARIANT.ACTIVE_CALL:
       title = 'Continue current conversation';
       if (studentName) meta.push(<strong key="s">{studentName}</strong>);
@@ -180,11 +200,16 @@ export default function NextBestActionCard({
       if (action?.priority) meta.push(<Chip key="p" size="small" color="error" label={action.priority} />);
       break;
     case NBA_VARIANT.READY:
-      title = action?.action === 'call' ? action?.title || 'Call hot lead' : 'Ready to call';
-      if (studentName) meta.push(<strong key="s">{studentName}</strong>);
-      if (action?.referenceId) meta.push(<span key="r">Lead #{action.referenceId}</span>);
-      if (action?.priority) meta.push(<Chip key="p" size="small" color="error" label={action.priority} />);
-      if (!meta.length) meta.push(<span key="d">{action?.detail || 'A lead is waiting — start a fresh call'}</span>);
+      if (action?.action === 'call') {
+        title = action?.title || 'Call hot lead';
+        if (studentName) meta.push(<strong key="s">{studentName}</strong>);
+        if (action?.referenceId) meta.push(<span key="r">Lead #{action.referenceId}</span>);
+        if (action?.priority) meta.push(<Chip key="p" size="small" color="error" label={action.priority} />);
+      } else {
+        // No lead loaded: say how many are waiting and offer the next one.
+        title = readyCount > 0 ? `${readyCount} lead${readyCount === 1 ? '' : 's'} ready to call` : 'Leads ready to call';
+        meta.push(<span key="d">Start a fresh call</span>);
+      }
       break;
     case NBA_VARIANT.CLEAR:
       title = 'All caught up';
@@ -205,12 +230,12 @@ export default function NextBestActionCard({
       sx={{ display: 'flex', overflow: 'hidden', boxShadow: 'none' }}
     >
       <Box aria-hidden="true" sx={{ width: 3, flexShrink: 0, bgcolor: tone.main }} />
-      <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', gap: 1.25, px: 1.5, py: 1, minWidth: 0 }}>
+      <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', gap: 1.25, px: 1.25, py: 0.25, minWidth: 0 }}>
         <Box
           aria-hidden="true"
           sx={{
-            width: 32,
-            height: 32,
+            width: 28,
+            height: 28,
             borderRadius: '8px',
             flexShrink: 0,
             display: 'flex',
@@ -225,12 +250,14 @@ export default function NextBestActionCard({
 
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-            <Typography
-              component="span"
-              sx={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: tone.main, whiteSpace: 'nowrap' }}
-            >
-              {accent.typeLabel}
-            </Typography>
+            {accent.typeLabel && (
+              <Typography
+                component="span"
+                sx={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: tone.main, whiteSpace: 'nowrap' }}
+              >
+                {accent.typeLabel}
+              </Typography>
+            )}
             <Typography sx={{ fontSize: 13, fontWeight: 700, lineHeight: 1.2, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {title}
             </Typography>
@@ -242,7 +269,8 @@ export default function NextBestActionCard({
                 flexWrap: 'wrap',
                 alignItems: 'center',
                 gap: 0.5,
-                mt: 0.25,
+                mt: 0,
+                lineHeight: 1.3,
                 color: 'text.secondary',
                 fontSize: 12,
               }}
@@ -264,7 +292,7 @@ export default function NextBestActionCard({
             onClick={handleCtaClick}
             disabled={ctaDisabled}
             sx={{
-              minHeight: 28,
+              minHeight: 26,
               fontSize: 11.5,
               px: 1.25,
               ...(variant !== NBA_VARIANT.CLEAR ? PRIMARY_BRAND_SX : undefined),

@@ -4,15 +4,9 @@ import {
   Box,
   Chip,
   Skeleton,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
+  Tooltip,
   Typography,
 } from '@mui/material';
-import AutorenewIcon from '@mui/icons-material/Autorenew';
 import ContactsIcon from '@mui/icons-material/Contacts';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import LocalFireDepartmentIcon from '@mui/icons-material/LocalFireDepartment';
@@ -30,8 +24,10 @@ import AssignedLeadsDrawer from '../components/workqueue/AssignedLeadsDrawer.jsx
 import PerformanceSummaryTable from '../components/dashboard/PerformanceSummaryTable.jsx';
 import PerformanceDrilldownDrawer from '../components/dashboard/PerformanceDrilldownDrawer.jsx';
 import NextBestActionCard from '../components/dashboard/NextBestActionCard.jsx';
+import QueueTable, { QueueResumeButton, QueueTabButton } from '../components/dashboard/QueueTable.jsx';
+import { fmtExact, timeAgo } from '../utils/relativeTime.js';
 import { buildDashboardPerformance } from '../utils/performance.js';
-import { PrimaryButton, SecondaryButton, StatusChip } from '../ui/mui/index.js';
+import { SecondaryButton, StatusChip } from '../ui/mui/index.js';
 import {
   fetchSummary,
   fetchCallbacks,
@@ -43,12 +39,9 @@ import {
 
 
 // Work Queue: each row has one action, Resume, which takes the colour of its
-// queue tab and type pill: Callback → deep orange, RNR → slate, Not Reachable → violet.
-const WORK_TYPE_RESUME = {
-  Callback: { bgcolor: '#C2410C', color: '#ffffff', '&:hover': { bgcolor: '#9A3412' }, '&:focus-visible': { outlineColor: '#C2410C' } },
-  RNR:      { bgcolor: '#475569', color: '#ffffff', '&:hover': { bgcolor: '#334155' }, '&:focus-visible': { outlineColor: '#475569' } },
-  'Not Reachable': { bgcolor: '#7C3AED', color: '#ffffff', '&:hover': { bgcolor: '#6D28D9' }, '&:focus-visible': { outlineColor: '#7C3AED' } },
-};
+// queue tab: Callbacks → deep orange, RNR → slate, Not Reachable → violet. It is a
+// light tonal button that fills with that colour on row hover.
+const QUEUE_COLOR = { Callback: '#C2410C', RNR: '#475569', 'Not Reachable': '#7C3AED' };
 
 // KPI tone roles — theme tokens, so this page rides the app's actual palette
 // (and any future theme change) instead of a disconnected hardcoded set.
@@ -83,9 +76,7 @@ const PriorityChip = ({ priority }) => {
   const meta = PRIO_CHIP[key];
   return meta ? (
     <StatusChip status={meta.label} tone={meta.tone} size="small" sx={{ height: 20, fontSize: 11 }} />
-  ) : (
-    <StatusChip status="No Priority" tone="neutral" dot={false} variant="outlined" size="small" sx={{ height: 20, fontSize: 11 }} />
-  );
+  ) : null;
 };
 
 /* ── Workload KPIs — every tile opens the Assigned Leads drawer ── */
@@ -139,6 +130,22 @@ const KPI_TRACK_SX = {
   },
   gap: 0.75,
 };
+
+// Client-side sorts over the rows already loaded. "Stalest first" puts the lead that has waited
+// longest on top (oldest due time / oldest last attempt, never-attempted first).
+const ts = (v) => {
+  const t = v ? new Date(v).getTime() : NaN;
+  return Number.isNaN(t) ? 0 : t;
+};
+const callbackTime = (c) => ts(c.dueAt) || ts(`${c.callbackDate || ''} ${c.callbackTime || ''}`.trim());
+const CALLBACK_SORTS = [
+  { value: 'stalest', label: 'Stalest first', compare: (a, b) => callbackTime(a) - callbackTime(b) },
+  { value: 'recent', label: 'Most recent first', compare: (a, b) => callbackTime(b) - callbackTime(a) },
+];
+const ATTEMPT_SORTS = [
+  { value: 'stalest', label: 'Stalest first', compare: (a, b) => ts(a.lastCallAt) - ts(b.lastCallAt) },
+  { value: 'recent', label: 'Most recent first', compare: (a, b) => ts(b.lastCallAt) - ts(a.lastCallAt) },
+];
 
 const QueueSkeleton = ({ rows = 3 }) => (
   <Box role="status" aria-label="Loading">
@@ -230,13 +237,13 @@ export default function AgentDashboard({ onGoToWorkspace }) {
   // assigned-leads endpoint and filter the "RNR Leads" KPI/drawer already use,
   // so this list and that count can never drift apart.
   const fetchRnrQueueCb = useCallback(
-    async () => fetchAssignedLeads({ rnr: 'current', pageSize: 20 }),
+    async () => fetchAssignedLeads({ rnr: 'current', pageSize: 50 }),
     []
   );
   // Separate Not Reachable queue fetch — a genuinely DIFFERENT backend filter
   // (rnr:'not-reachable'). NOT derived by filtering the RNR result in React.
   const fetchNotReachableQueueCb = useCallback(
-    async () => fetchAssignedLeads({ rnr: 'not-reachable', pageSize: 20 }),
+    async () => fetchAssignedLeads({ rnr: 'not-reachable', pageSize: 50 }),
     []
   );
   const fetchReadyToCallCb = useCallback(async () => fetchReadyToCall(), []);
@@ -353,6 +360,63 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
     ...cbUpcoming.map((c) => ({ ...c, _status: 'Upcoming', _tone: 'info' })),
   ];
 
+  // ── Queue table columns (shared QueueTable: fixed widths, sticky header, row click) ──
+  const nameCell = (r) => (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+      <Typography component="span" title={r.studentName} sx={{ fontSize: 14, fontWeight: 700, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {r.studentName}
+      </Typography>
+      {r.priority && <PriorityChip priority={r.priority} />}
+    </Box>
+  );
+  const idCell = (r) => (
+    <Typography component="span" sx={{ fontSize: 12, color: 'text.disabled', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', letterSpacing: '0.02em' }}>
+      {r.referenceId}
+    </Typography>
+  );
+  const actionCell = (color) => (r) => (
+    <QueueResumeButton color={color} onClick={() => openLead(r.id)} disabled={fetchingLead} />
+  );
+  const lastAttemptCell = (r) => (
+    r.lastCallAt ? (
+      <Tooltip title={fmtExact(r.lastCallAt)} placement="top" enterDelay={300}>
+        <Typography component="span" sx={{ fontSize: 13, color: 'text.secondary' }}>{timeAgo(r.lastCallAt)}</Typography>
+      </Tooltip>
+    ) : (
+      <Typography component="span" sx={{ fontSize: 13, color: 'text.disabled' }}>Ready to retry</Typography>
+    )
+  );
+  // Every row in a tab is the tab's own type (Callback / RNR / Not Reachable), so there is no Type column.
+  const callbackColumns = [
+    { key: 'student', label: 'Student', width: '30%', render: nameCell },
+    { key: 'lead', label: 'Lead ID', width: '16%', render: idCell },
+    { key: 'due', label: 'Due / Retry', width: '20%', render: (c) => (
+      <Typography component="span" sx={{ fontSize: 13, fontWeight: c._tone === 'error' ? 600 : 400, color: c._tone === 'error' ? 'error.main' : 'text.secondary' }}>
+        {fmtDue(c)}
+      </Typography>
+    ) },
+    { key: 'status', label: 'Status', width: '16%', render: (c) => {
+      const statusSx = c._tone === 'error'
+        ? { color: '#B91C1C', bgcolor: '#FEF2F2', borderColor: '#FECACA' }
+        : c._tone === 'warning'
+          ? { color: '#B45309', bgcolor: '#FFFBEB', borderColor: '#FDE68A' }
+          : { color: '#374151', bgcolor: 'action.hover', borderColor: '#e5e7eb' };
+      return (
+        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', height: 20, px: 1, borderRadius: '8px', border: '1px solid', fontSize: 11, fontWeight: 600, ...statusSx }}>
+          {c._status}
+        </Box>
+      );
+    } },
+    { key: 'action', label: 'Action', width: '18%', align: 'right', render: actionCell(QUEUE_COLOR.Callback) },
+  ];
+  const attemptColumns = (color) => [
+    { key: 'student', label: 'Student', width: '36%', render: nameCell },
+    { key: 'lead', label: 'Lead ID', width: '18%', render: idCell },
+    { key: 'last', label: 'Last attempt', width: '26%', render: lastAttemptCell },
+    { key: 'action', label: 'Action', width: '20%', align: 'right', render: actionCell(color) },
+  ];
+  const noteFor = (rows, total) => (total > rows.length ? `${rows.length} of ${total} loaded` : null);
+
   const overdueCount = cbOverdue.length + cbUnscheduled.length;
   const todayCount = cbToday.length;
   const cbTotal = allCallbacks.length;
@@ -385,6 +449,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
           student={lead}
           callActive={callActive}
           disabled={fetchingLead || restoringCall}
+          readyCount={summary?.readyToCall}
           onAction={runNextAction}
           onReturnToCall={onGoToWorkspace}
         />
@@ -485,96 +550,40 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
             overflow: 'hidden',
           }}
         >
-          <Box sx={{ px: 1, pt: 1, borderBottom: '1px solid', borderColor: 'divider', flexShrink: 0 }}>
-            <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 0.5 }}>
-              <Box
-                role="tab"
-                aria-selected={queueTab === 'callbacks'}
-                tabIndex={0}
+          {/* Queue switcher: button-style tabs. Purely a display toggle; each queue keeps its own data and count. */}
+          <Box sx={{ px: 1.25, pt: 1.25, pb: 0.75, flexShrink: 0 }}>
+            <Box role="tablist" aria-label="Work queues" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+              <QueueTabButton
+                label="Callbacks"
+                icon={<EventAvailableIcon />}
+                color={QUEUE_COLOR.Callback}
+                count={callbacks ? cbTotal : '…'}
+                active={queueTab === 'callbacks'}
                 onClick={() => setQueueTab('callbacks')}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setQueueTab('callbacks'); } }}
-                sx={{
-                  display: 'flex', alignItems: 'center', gap: 0.625, cursor: 'pointer',
-                  px: 1.25, py: 0.875, borderRadius: '8px 8px 0 0',
-                  borderBottom: '2px solid', borderBottomColor: queueTab === 'callbacks' ? '#C2410C' : 'transparent',
-                  bgcolor: queueTab === 'callbacks' ? 'action.hover' : 'transparent',
-                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
-                }}
-              >
-                <EventAvailableIcon sx={{ fontSize: 15, color: '#C2410C' }} />
-                <Typography component="span" sx={{ fontSize: 13.5, fontWeight: 700, color: queueTab === 'callbacks' ? 'text.primary' : 'text.secondary' }}>
-                  Callbacks
-                </Typography>
-                <Chip
-                  size="small"
-                  label={callbacks ? cbTotal : '…'}
-                  sx={{ height: 17, minWidth: 22, borderRadius: '8px', fontSize: 10, fontWeight: 700, bgcolor: '#FFEDD5', color: '#C2410C' }}
-                />
-              </Box>
-              <Box
-                role="tab"
-                aria-selected={queueTab === 'rnr'}
-                tabIndex={0}
+              />
+              <QueueTabButton
+                label="RNRs"
+                icon={<PhoneMissedIcon />}
+                color={QUEUE_COLOR.RNR}
+                count={rnrQueue ? rnrTotal : '…'}
+                active={queueTab === 'rnr'}
                 onClick={() => setQueueTab('rnr')}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setQueueTab('rnr'); } }}
-                sx={{
-                  display: 'flex', alignItems: 'center', gap: 0.625, cursor: 'pointer',
-                  px: 1.25, py: 0.875, borderRadius: '8px 8px 0 0',
-                  borderBottom: '2px solid', borderBottomColor: queueTab === 'rnr' ? '#475569' : 'transparent',
-                  bgcolor: queueTab === 'rnr' ? 'action.hover' : 'transparent',
-                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
-                }}
-              >
-                <PhoneMissedIcon sx={{ fontSize: 15, color: '#475569' }} />
-                <Typography component="span" sx={{ fontSize: 13.5, fontWeight: 700, color: queueTab === 'rnr' ? 'text.primary' : 'text.secondary' }}>
-                  RNRs
-                </Typography>
-                <Chip
-                  size="small"
-                  label={rnrQueue ? rnrTotal : '…'}
-                  sx={{ height: 17, minWidth: 22, borderRadius: '8px', fontSize: 10, fontWeight: 700, bgcolor: 'rgba(71, 85, 105, 0.10)', color: '#475569' }}
-                />
-              </Box>
-              {/* ── Not Reachable tab — its OWN queue, count and backend filter ── */}
-              <Box
-                role="tab"
-                aria-selected={queueTab === 'not-reachable'}
-                tabIndex={0}
+              />
+              <QueueTabButton
+                label="Not Reachable"
+                icon={<PhoneDisabledIcon />}
+                color={QUEUE_COLOR['Not Reachable']}
+                count={notReachableQueue ? notReachableTotal : '…'}
+                active={queueTab === 'not-reachable'}
                 onClick={() => setQueueTab('not-reachable')}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setQueueTab('not-reachable'); } }}
-                sx={{
-                  display: 'flex', alignItems: 'center', gap: 0.625, cursor: 'pointer',
-                  px: 1.25, py: 0.875, borderRadius: '8px 8px 0 0',
-                  borderBottom: '2px solid', borderBottomColor: queueTab === 'not-reachable' ? '#7C3AED' : 'transparent',
-                  bgcolor: queueTab === 'not-reachable' ? 'action.hover' : 'transparent',
-                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
-                }}
-              >
-                <PhoneDisabledIcon sx={{ fontSize: 15, color: '#7C3AED' }} />
-                <Typography component="span" sx={{ fontSize: 13.5, fontWeight: 700, color: queueTab === 'not-reachable' ? 'text.primary' : 'text.secondary' }}>
-                  Not Reachable
-                </Typography>
-                <Chip
-                  size="small"
-                  label={notReachableQueue ? notReachableTotal : '…'}
-                  sx={{ height: 17, minWidth: 22, borderRadius: '8px', fontSize: 10, fontWeight: 700, bgcolor: 'rgba(124, 58, 237, 0.10)', color: '#7C3AED' }}
-                />
-              </Box>
+              />
               {queueTab === 'callbacks' && (overdueCount > 0 || todayCount > 0) && (
-                <Box sx={{ ml: 'auto', mb: 0.875, display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
+                <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
                   {overdueCount > 0 && (
-                    <Chip
-                      size="small"
-                      label={`${overdueCount} overdue`}
-                      sx={{ height: 18, borderRadius: '8px', fontSize: 10.5, fontWeight: 600, bgcolor: '#FEF2F2', color: '#B91C1C' }}
-                    />
+                    <Chip size="small" label={`${overdueCount} overdue`} sx={{ height: 18, borderRadius: '8px', fontSize: 10.5, fontWeight: 600, bgcolor: '#FEF2F2', color: '#B91C1C' }} />
                   )}
                   {todayCount > 0 && (
-                    <Chip
-                      size="small"
-                      label={`${todayCount} today`}
-                      sx={{ height: 18, borderRadius: '8px', fontSize: 10.5, fontWeight: 600, bgcolor: '#FFFBEB', color: '#B45309' }}
-                    />
+                    <Chip size="small" label={`${todayCount} today`} sx={{ height: 18, borderRadius: '8px', fontSize: 10.5, fontWeight: 600, bgcolor: '#FFFBEB', color: '#B45309' }} />
                   )}
                 </Box>
               )}
@@ -582,313 +591,69 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
           </Box>
 
           {queueTab === 'callbacks' && (
-            <TableContainer sx={{ flex: 1, minHeight: 0, maxHeight: 'none', overflowX: 'auto', overflowY: 'auto', scrollbarWidth: 'thin' }}>
-              {callbacksError ? (
-                <Box sx={{ p: 2 }}><QueueError message={callbacksError} onRetry={refetchCallbacks} /></Box>
-              ) : !callbacks ? (
-                <Box sx={{ p: 2 }}><QueueSkeleton /></Box>
-              ) : cbTotal === 0 ? (
-                <Box sx={{ color: 'text.secondary', fontSize: 13, py: 4, textAlign: 'center', px: 2 }}>
-                  No callbacks — nothing to resume right now.
-                </Box>
-              ) : (
-                <Table stickyHeader aria-label="Callbacks">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Type</TableCell>
-                      <TableCell sx={{ py: 0.5, px: 1 }}>Student</TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Lead ID</TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Due / Retry</TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Status</TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1, width: '1%' }} align="right">Action</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {allCallbacks.map((c) => {
-                      const statusSx =
-                        c._tone === 'error'
-                          ? { color: '#B91C1C', bgcolor: '#FEF2F2', borderColor: '#FECACA' }
-                          : c._tone === 'warning'
-                            ? { color: '#B45309', bgcolor: '#FFFBEB', borderColor: '#FDE68A' }
-                            : { color: '#374151', bgcolor: 'action.hover', borderColor: '#e5e7eb' };
-                      return (
-                        <TableRow key={c.id} hover sx={{ '&:last-child td': { border: 0 } }}>
-                          <TableCell sx={{ py: 0.625, px: 1 }}>
-                            <Box
-                              component="span"
-                              sx={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                height: 20,
-                                px: 1,
-                                borderRadius: '8px',
-                                fontSize: 11,
-                                fontWeight: 700,
-                                letterSpacing: '0.02em',
-                                color: '#C2410C',
-                                bgcolor: '#FFEDD5',
-                                border: '1px solid rgba(194, 65, 12, 0.2)',
-                              }}
-                            >
-                              Callback
-                            </Box>
-                          </TableCell>
-                          <TableCell sx={{ maxWidth: 220, py: 0.625, px: 1 }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
-                              <Typography
-                                component="span"
-                                title={c.studentName}
-                                sx={{ fontSize: 14, fontWeight: 700, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                              >
-                                {c.studentName}
-                              </Typography>
-                              {c.priority && <PriorityChip priority={c.priority} />}
-                            </Box>
-                          </TableCell>
-                          <TableCell sx={{ whiteSpace: 'nowrap', py: 0.625, px: 1 }}>
-                            <Typography
-                              component="span"
-                              sx={{ fontSize: 12, color: 'text.disabled', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', letterSpacing: '0.02em' }}
-                            >
-                              {c.referenceId}
-                            </Typography>
-                          </TableCell>
-                          <TableCell sx={{ whiteSpace: 'nowrap', py: 0.625, px: 1 }}>
-                            <Typography
-                              component="span"
-                              sx={{ fontSize: 13, fontWeight: c._tone === 'error' ? 600 : 400, color: c._tone === 'error' ? 'error.main' : 'text.secondary' }}
-                            >
-                              {fmtDue(c)}
-                            </Typography>
-                          </TableCell>
-                          <TableCell sx={{ whiteSpace: 'nowrap', py: 0.625, px: 1 }}>
-                            <Box
-                              component="span"
-                              sx={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                height: 20,
-                                px: 1,
-                                borderRadius: '8px',
-                                border: '1px solid',
-                                fontSize: 11,
-                                fontWeight: 600,
-                                ...statusSx,
-                              }}
-                            >
-                              {c._status}
-                            </Box>
-                          </TableCell>
-                          <TableCell sx={{ whiteSpace: 'nowrap', py: 0.625, px: 1, width: '1%' }} align="right">
-                            <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
-                              <PrimaryButton
-                                size="small"
-                                startIcon={<AutorenewIcon sx={{ fontSize: 12 }} />}
-                                onClick={() => openLead(c.id)}
-                                disabled={fetchingLead}
-                                title="Open this lead in the Call Workspace"
-                                sx={{ minHeight: 30, fontSize: 12, px: 1.25, ...WORK_TYPE_RESUME.Callback }}
-                              >
-                                Resume
-                              </PrimaryButton>
-                            </Box>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              )}
-            </TableContainer>
+            callbacksError ? (
+              <Box sx={{ p: 2 }}><QueueError message={callbacksError} onRetry={refetchCallbacks} /></Box>
+            ) : !callbacks ? (
+              <Box sx={{ p: 2 }}><QueueSkeleton /></Box>
+            ) : (
+              <QueueTable
+                key="callbacks"
+                ariaLabel="Callbacks"
+                columns={callbackColumns}
+                rows={allCallbacks}
+                onRowClick={(c) => openLead(c.id)}
+                rowDisabled={fetchingLead}
+                sortOptions={CALLBACK_SORTS}
+                defaultSort="stalest"
+                emptyText="No callbacks — nothing to resume right now."
+              />
+            )
           )}
 
-          {/* ── RNR table — a SEPARATE queue: leads currently in RNR
-                 workload (rnr.service 'current' set). Never merged with the
-                 Callback table; a lead can appear in both, one tab at a time. ── */}
+          {/* ── RNR table — a SEPARATE queue: leads currently in RNR workload
+                 (rnr.service 'current' set). Never merged with the Callback table. ── */}
           {queueTab === 'rnr' && (
-            <TableContainer sx={{ flex: 1, minHeight: 0, maxHeight: 'none', overflowX: 'auto', overflowY: 'auto', scrollbarWidth: 'thin' }}>
-              {rnrError ? (
-                <Box sx={{ p: 2 }}><QueueError message={rnrError} onRetry={refetchRnrQueue} /></Box>
-              ) : !rnrQueue ? (
-                <Box sx={{ p: 2 }}><QueueSkeleton rows={2} /></Box>
-              ) : rnrRows.length === 0 ? (
-                <Box sx={{ color: 'text.secondary', fontSize: 13, py: 4, textAlign: 'center', px: 2 }}>
-                  No RNR leads — nothing to retry right now.
-                </Box>
-              ) : (
-                <Table stickyHeader aria-label="RNR">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Type</TableCell>
-                      <TableCell sx={{ py: 0.5, px: 1 }}>Student</TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Lead ID</TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Last Attempt</TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1, width: '1%' }} align="right">Action</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {rnrRows.map((r) => (
-                      <TableRow key={r.id} hover sx={{ '&:last-child td': { border: 0 } }}>
-                        <TableCell sx={{ py: 0.625, px: 1 }}>
-                          <Box
-                            component="span"
-                            sx={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              height: 20,
-                              px: 1,
-                              borderRadius: '8px',
-                              fontSize: 11,
-                              fontWeight: 700,
-                              letterSpacing: '0.02em',
-                              color: '#475569',
-                              bgcolor: 'rgba(71, 85, 105, 0.10)',
-                              border: '1px solid rgba(71, 85, 105, 0.2)',
-                            }}
-                          >
-                            RNR
-                          </Box>
-                        </TableCell>
-                        <TableCell sx={{ maxWidth: 220, py: 0.625, px: 1 }}>
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
-                            <Typography
-                              component="span"
-                              title={r.studentName}
-                              sx={{ fontSize: 14, fontWeight: 700, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                            >
-                              {r.studentName}
-                            </Typography>
-                            {r.priority && <PriorityChip priority={r.priority} />}
-                          </Box>
-                        </TableCell>
-                        <TableCell sx={{ whiteSpace: 'nowrap', py: 0.625, px: 1 }}>
-                          <Typography
-                            component="span"
-                            sx={{ fontSize: 12, color: 'text.disabled', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', letterSpacing: '0.02em' }}
-                          >
-                            {r.referenceId}
-                          </Typography>
-                        </TableCell>
-                        <TableCell sx={{ whiteSpace: 'nowrap', py: 0.625, px: 1 }}>
-                          <Typography component="span" sx={{ fontSize: 13, color: 'text.secondary' }}>
-                            {fmtLastAttempt(r)}
-                          </Typography>
-                        </TableCell>
-                        <TableCell sx={{ whiteSpace: 'nowrap', py: 0.625, px: 1, width: '1%' }} align="right">
-                          <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
-                            <PrimaryButton
-                              size="small"
-                              startIcon={<AutorenewIcon sx={{ fontSize: 12 }} />}
-                              onClick={() => openLead(r.id)}
-                              disabled={fetchingLead}
-                              title="Open this lead in the Call Workspace"
-                              sx={{ minHeight: 30, fontSize: 12, px: 1.25, ...WORK_TYPE_RESUME.RNR }}
-                            >
-                              Resume
-                            </PrimaryButton>
-                          </Box>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </TableContainer>
+            rnrError ? (
+              <Box sx={{ p: 2 }}><QueueError message={rnrError} onRetry={refetchRnrQueue} /></Box>
+            ) : !rnrQueue ? (
+              <Box sx={{ p: 2 }}><QueueSkeleton rows={2} /></Box>
+            ) : (
+              <QueueTable
+                key="rnr"
+                ariaLabel="RNR"
+                columns={attemptColumns(QUEUE_COLOR.RNR)}
+                rows={rnrRows}
+                onRowClick={(r) => openLead(r.id)}
+                rowDisabled={fetchingLead}
+                sortOptions={ATTEMPT_SORTS}
+                defaultSort="stalest"
+                note={noteFor(rnrRows, rnrTotal)}
+                emptyText="No RNR leads — nothing to retry right now."
+              />
+            )
           )}
 
-          {/* ── Not Reachable table — a SEPARATE queue: leads whose latest
-                 disposition is "Switched Off / Not Reachable" (rnr.service
-                 'not-reachable' set). Resolved by its own backend filter, never
-                 by filtering the RNR result, and never merged with Callbacks. ── */}
+          {/* ── Not Reachable table — its own queue and backend filter ('not-reachable'),
+                 never derived from the RNR result and never merged with Callbacks. ── */}
           {queueTab === 'not-reachable' && (
-            <TableContainer sx={{ flex: 1, minHeight: 0, maxHeight: 'none', overflowX: 'auto', overflowY: 'auto', scrollbarWidth: 'thin' }}>
-              {notReachableError ? (
-                <Box sx={{ p: 2 }}><QueueError message={notReachableError} onRetry={refetchNotReachableQueue} /></Box>
-              ) : !notReachableQueue ? (
-                <Box sx={{ p: 2 }}><QueueSkeleton rows={2} /></Box>
-              ) : notReachableRows.length === 0 ? (
-                <Box sx={{ color: 'text.secondary', fontSize: 13, py: 4, textAlign: 'center', px: 2 }}>
-                  No Not Reachable leads — nothing to retry right now.
-                </Box>
-              ) : (
-                <Table stickyHeader aria-label="Not Reachable">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Type</TableCell>
-                      <TableCell sx={{ py: 0.5, px: 1 }}>Student</TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Lead ID</TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Last Attempt</TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1, width: '1%' }} align="right">Action</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {notReachableRows.map((r) => (
-                      <TableRow key={r.id} hover sx={{ '&:last-child td': { border: 0 } }}>
-                        <TableCell sx={{ py: 0.625, px: 1 }}>
-                          <Box
-                            component="span"
-                            sx={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              height: 20,
-                              px: 1,
-                              borderRadius: '8px',
-                              fontSize: 11,
-                              fontWeight: 700,
-                              letterSpacing: '0.02em',
-                              color: '#7C3AED',
-                              bgcolor: 'rgba(124, 58, 237, 0.10)',
-                              border: '1px solid rgba(124, 58, 237, 0.2)',
-                            }}
-                          >
-                            Not Reachable
-                          </Box>
-                        </TableCell>
-                        <TableCell sx={{ maxWidth: 220, py: 0.625, px: 1 }}>
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
-                            <Typography
-                              component="span"
-                              title={r.studentName}
-                              sx={{ fontSize: 14, fontWeight: 700, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                            >
-                              {r.studentName}
-                            </Typography>
-                            {r.priority && <PriorityChip priority={r.priority} />}
-                          </Box>
-                        </TableCell>
-                        <TableCell sx={{ whiteSpace: 'nowrap', py: 0.625, px: 1 }}>
-                          <Typography
-                            component="span"
-                            sx={{ fontSize: 12, color: 'text.disabled', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', letterSpacing: '0.02em' }}
-                          >
-                            {r.referenceId}
-                          </Typography>
-                        </TableCell>
-                        <TableCell sx={{ whiteSpace: 'nowrap', py: 0.625, px: 1 }}>
-                          <Typography component="span" sx={{ fontSize: 13, color: 'text.secondary' }}>
-                            {fmtLastAttempt(r)}
-                          </Typography>
-                        </TableCell>
-                        <TableCell sx={{ whiteSpace: 'nowrap', py: 0.625, px: 1, width: '1%' }} align="right">
-                          <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
-                            <PrimaryButton
-                              size="small"
-                              startIcon={<AutorenewIcon sx={{ fontSize: 12 }} />}
-                              onClick={() => openLead(r.id)}
-                              disabled={fetchingLead}
-                              title="Open this lead in the Call Workspace"
-                              sx={{ minHeight: 30, fontSize: 12, px: 1.25, ...WORK_TYPE_RESUME['Not Reachable'] }}
-                            >
-                              Resume
-                            </PrimaryButton>
-                          </Box>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </TableContainer>
+            notReachableError ? (
+              <Box sx={{ p: 2 }}><QueueError message={notReachableError} onRetry={refetchNotReachableQueue} /></Box>
+            ) : !notReachableQueue ? (
+              <Box sx={{ p: 2 }}><QueueSkeleton rows={2} /></Box>
+            ) : (
+              <QueueTable
+                key="not-reachable"
+                ariaLabel="Not Reachable"
+                columns={attemptColumns(QUEUE_COLOR['Not Reachable'])}
+                rows={notReachableRows}
+                onRowClick={(r) => openLead(r.id)}
+                rowDisabled={fetchingLead}
+                sortOptions={ATTEMPT_SORTS}
+                defaultSort="stalest"
+                note={noteFor(notReachableRows, notReachableTotal)}
+                emptyText="No Not Reachable leads — nothing to retry right now."
+              />
+            )
           )}
         </Box>
 
