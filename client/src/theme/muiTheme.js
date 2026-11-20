@@ -65,39 +65,6 @@ const TOKENS = {
   },
 };
 
-/**
- * KPI hue shades (Tailwind-style scale) for the dashboard KPI tiles. palette.kpi[hue] =
- *   accent: the 3px top line and the active tile's border (500)
- *   solid:  the icon colour (600 in light mode, 400 in dark)
- *   tint:   the icon badge background (hue at ~12%)
- *   hover:  the hover border (hue at 40%)
- *   active: a very light tint of the whole tile while its drawer is open
- */
-const KPI_HUES = {
-  teal:    { 400: '#2dd4bf', 500: '#14b8a6', 600: '#0d9488' },
-  green:   { 400: '#4ade80', 500: '#22c55e', 600: '#16a34a' },
-  orange:  { 400: '#fb923c', 500: '#f97316', 600: '#ea580c' },
-  indigo:  { 400: '#818cf8', 500: '#6366f1', 600: '#4f46e5' },
-  violet:  { 400: '#a78bfa', 500: '#8b5cf6', 600: '#7c3aed' },
-  red:     { 400: '#f87171', 500: '#ef4444', 600: '#dc2626' },
-  emerald: { 400: '#34d399', 500: '#10b981', 600: '#059669' },
-  sky:     { 400: '#38bdf8', 500: '#0ea5e9', 600: '#0284c7' },
-  rose:    { 400: '#fb7185', 500: '#f43f5e', 600: '#e11d48' },
-};
-
-const buildKpiPalette = (mode) => Object.fromEntries(
-  Object.entries(KPI_HUES).map(([name, h]) => {
-    const dark = mode === 'dark';
-    return [name, {
-      accent: h[500],
-      solid: dark ? h[400] : h[600],
-      tint: alpha(h[500], dark ? 0.18 : 0.12),
-      hover: alpha(h[500], 0.4),
-      active: alpha(h[500], dark ? 0.1 : 0.06),
-    }];
-  })
-);
-
 const SHADOWS = {
   xs: '0 1px 3px rgba(0, 0, 0, 0.06)',
   sm: '0 1px 4px rgba(0, 0, 0, 0.07)',
@@ -137,7 +104,6 @@ export function createAppTheme(mode = 'light') {
       text: { primary: c.text1, secondary: c.text2, disabled: c.text3 },
       divider: c.border,
       action: { hover: c.surface2, selected: c.primarySoft, disabled: c.text3 },
-      kpi: buildKpiPalette(mode),
     },
 
     shape: { borderRadius: 8 },

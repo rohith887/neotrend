@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
-  Card,
   Chip,
   Skeleton,
   Tooltip,
@@ -44,18 +43,24 @@ import {
 // light tonal button that fills with that colour on row hover.
 const QUEUE_COLOR = { Callback: '#C2410C', RNR: '#475569', 'Not Reachable': '#7C3AED' };
 
-// KPI tile hue per tile. Colours come from the theme (theme.palette.kpi[hue]: accent line, icon colour,
-// badge tint, hover border and active tint, each with a dark-mode value); the tile itself is neutral.
-const KPI_HUE = {
-  totalAssignedLeads: 'teal',
-  readyToCall: 'green',
-  pendingCallbacks: 'orange',
-  rnrLeads: 'indigo',
-  notReachableLeads: 'violet',
-  p1Leads: 'red',
-  qualifiedLeads: 'emerald',
-  readyForRegistration: 'sky',
-  droppedLeads: 'rose',
+// KPI tone roles — theme tokens, so this page rides the app's actual palette
+// (and any future theme change) instead of a disconnected hardcoded set.
+const KPI_TONE = {
+  primary: { color: 'primary.main', tint: 'primary.soft' },     // Total Assigned
+  info:    { color: 'info.main',    tint: 'info.soft' },        // Ready to Call
+  warning: { color: 'warning.main', tint: 'warning.soft' },     // Pending Callbacks
+  danger:  { color: 'error.main',   tint: 'error.soft' },       // Hot Leads / P1
+  success: { color: 'success.main', tint: 'success.soft' },    // Qualified Leads
+  violet:  { color: 'secondary.main', tint: 'secondary.soft' }, // Ready for Registration
+  // No theme equivalent for this one — kept as a distinct 7th identity.
+  maroon:  { color: '#881337', tint: '#fdf2f8' },               // Dropped Leads
+  // RNR family — the dashboard's existing RNR identity (Callbacks & RNR
+  // badges, RNR Resume buttons) is slate #475569. RNRs uses it verbatim.
+  rnr:     { color: '#475569', tint: 'rgba(71, 85, 105, 0.10)' }, // RNRs
+  // Not Reachable is its OWN queue, so it gets its own identity (violet) rather
+  // than borrowing RNR's slate — the two must never read as the same thing.
+  notreachable: { color: '#7C3AED', tint: 'rgba(124, 58, 237, 0.10)' }, // Not Reachable
+  neutral: { color: 'text.secondary', tint: 'action.hover' },
 };
 
 /* ── P1/P2/P3 priority chip — shared StatusChip, matching every other
@@ -455,78 +460,61 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
         <Box sx={KPI_TRACK_SX}>
           {KPI_DEFS.map((kpi) => {
             const value = summary?.[kpi.key] ?? 0;
-            const isZero = summaryLoading || !(Number(value) > 0);
-            const hue = KPI_HUE[kpi.key] || 'teal';
+            const tone = KPI_TONE[kpi.tone];
             const active = assignedOpen && assignedKey === kpi.key; // the tile whose drawer is open
             return (
-              <Card
+              <Box
                 key={kpi.key}
-                component="div"
                 role="button"
                 tabIndex={0}
                 aria-pressed={active}
                 onClick={() => handleKpiClick(kpi)}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleKpiClick(kpi); } }}
-                title={kpi.hint ? `${kpi.label}\n${kpi.hint}\nClick to open them in Assigned Leads.` : `${kpi.label}\nClick to open in Assigned Leads.`}
-                sx={(theme) => {
-                  const h = theme.palette.kpi[hue];
-                  return {
-                    position: 'relative',
-                    overflow: 'hidden', // keeps the top accent line inside the rounded corners
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'center',
-                    gap: '8px',
-                    minWidth: 0,
-                    height: 88,
-                    px: '16px',
-                    py: '12px',
-                    borderRadius: '10px',
-                    cursor: 'pointer',
-                    bgcolor: 'background.paper',
-                    borderColor: 'divider',
-                    transition: 'box-shadow 150ms ease, border-color 150ms ease, background-color 150ms ease',
-                    // 3px accent line along the top edge; faded for a zero value.
-                    '&::before': { content: '""', position: 'absolute', left: 0, right: 0, top: 0, height: 3, bgcolor: h.accent, opacity: isZero ? 0.35 : 1 },
-                    ...(active ? { borderColor: h.accent, bgcolor: h.active, backgroundColor: h.active } : {}),
-                    // No lift or movement: only the border colour and a slightly stronger theme shadow change.
-                    '&:hover': { borderColor: active ? h.accent : h.hover, boxShadow: theme.shadows[1] },
-                    '&:focus-visible': { outline: '2px solid', outlineColor: h.accent, outlineOffset: 2 },
-                  };
+                title={kpi.hint ? `${kpi.hint}\nClick to open them in Assigned Leads.` : `Open ${kpi.label.toLowerCase()} in Assigned Leads`}
+                sx={{
+                  position: 'relative',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 0.75,
+                  px: 0.875,
+                  py: 0.75,
+                  minWidth: 0,
+                  height: 60,
+                  cursor: 'pointer',
+                  bgcolor: 'background.paper',
+                  border: '1px solid',
+                  borderColor: active ? 'text.disabled' : 'divider',
+                  borderRadius: 1.25,
+                  transition: 'border-color 150ms ease, background-color 150ms ease',
+                  '&:hover': { bgcolor: 'action.hover', borderColor: 'text.disabled' },
+                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 0 },
                 }}
               >
-                {/* Row 1: the full label, one line, never truncated */}
                 <Box
-                  component="span"
-                  sx={{ fontSize: { xs: 12.5, xl: 13 }, fontWeight: 500, lineHeight: 1.2, color: 'text.secondary', whiteSpace: 'nowrap' }}
+                  aria-hidden="true"
+                  sx={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: '7px',
+                    flexShrink: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    bgcolor: tone.tint,
+                    color: tone.color,
+                  }}
                 >
-                  {kpi.label}
+                  {kpi.icon}
                 </Box>
-                {/* Row 2: number left, 28px icon badge right, centred to each other */}
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                  <Box sx={{ fontSize: 28, fontWeight: 600, lineHeight: 1.1, color: isZero ? 'text.disabled' : 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Box sx={{ fontSize: 20, fontWeight: 700, lineHeight: 1.02, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
                     {summaryLoading ? '…' : value}
                   </Box>
-                  <Box
-                    aria-hidden="true"
-                    sx={(theme) => ({
-                      width: 28,
-                      height: 28,
-                      borderRadius: '8px',
-                      flexShrink: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      bgcolor: theme.palette.kpi[hue].tint,
-                      color: theme.palette.kpi[hue].solid,
-                      opacity: isZero ? 0.6 : 1,
-                      '& svg': { fontSize: 16 },
-                    })}
-                  >
-                    {kpi.icon}
+                  <Box sx={{ mt: 0.25, fontSize: 10.5, lineHeight: 1.15, fontWeight: 500, color: 'text.secondary', whiteSpace: 'normal' }}>
+                    {kpi.label}
                   </Box>
                 </Box>
-              </Card>
+              </Box>
             );
           })}
         </Box>
