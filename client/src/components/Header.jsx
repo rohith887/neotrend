@@ -160,6 +160,9 @@ export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinne
                   width: { xs: 104, sm: 116, md: 128, lg: 138 },
                   objectFit: 'cover',
                   objectPosition: 'center',
+                  // Agent header: pull the image left by its own transparent margin (54/512 of its width)
+                  // so the visible logo starts at the page padding.
+                  ...(isAgent ? { ml: { xs: '-11px', sm: '-12.2px', md: '-13.5px', lg: '-14.6px' } } : {}),
                 }}
               />
             </Box>
