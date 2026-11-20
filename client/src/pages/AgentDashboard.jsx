@@ -44,8 +44,8 @@ import {
 // light tonal button that fills with that colour on row hover.
 const QUEUE_COLOR = { Callback: '#C2410C', RNR: '#475569', 'Not Reachable': '#7C3AED' };
 
-// KPI tile hue per tile (theme.palette.kpi[hue]: tinted surface, border, solid badge, number and
-// label shades, with dark-mode values). Colours live in the theme, not here.
+// KPI tile hue per tile. Colours come from the theme (theme.palette.kpi[hue]: accent line, icon colour,
+// badge tint, hover border and active tint, each with a dark-mode value); the tile itself is neutral.
 const KPI_HUE = {
   totalAssignedLeads: 'teal',
   readyToCall: 'green',
@@ -467,58 +467,63 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
                 aria-pressed={active}
                 onClick={() => handleKpiClick(kpi)}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleKpiClick(kpi); } }}
-                title={`${kpi.label}${kpi.hint ? `\n${kpi.hint}` : ''}\nClick to open in Assigned Leads.`}
+                title={kpi.hint ? `${kpi.label}\n${kpi.hint}\nClick to open them in Assigned Leads.` : `${kpi.label}\nClick to open in Assigned Leads.`}
                 sx={(theme) => {
                   const h = theme.palette.kpi[hue];
                   return {
                     position: 'relative',
+                    overflow: 'hidden', // keeps the top accent line inside the rounded corners
                     display: 'flex',
-                    alignItems: 'center',
-                    gap: 1.25,
-                    px: 1.25,
-                    py: 1,
+                    flexDirection: 'column',
+                    justifyContent: 'center',
+                    gap: '8px',
                     minWidth: 0,
-                    height: 80,
+                    height: 88,
+                    px: '16px',
+                    py: '12px',
+                    borderRadius: '10px',
                     cursor: 'pointer',
-                    background: h.surface,
-                    borderColor: h.border,
-                    boxShadow: 'none',
-                    transition: 'transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease',
-                    // Only the tile whose drawer is open gets the thin hue accent on its left edge.
-                    '&::before': active
-                      ? { content: '""', position: 'absolute', left: 0, top: 12, bottom: 12, width: 3, borderRadius: '0 3px 3px 0', backgroundColor: h.solid }
-                      : { content: 'none' },
-                    ...(active ? { borderColor: h.solid } : {}),
-                    '&:hover': { transform: 'translateY(-1px)', boxShadow: `0 4px 12px ${h.shadow}`, borderColor: h.solid },
-                    '&:focus-visible': { outline: '2px solid', outlineColor: h.solid, outlineOffset: 2 },
+                    bgcolor: 'background.paper',
+                    borderColor: 'divider',
+                    transition: 'box-shadow 150ms ease, border-color 150ms ease, background-color 150ms ease',
+                    // 3px accent line along the top edge; faded for a zero value.
+                    '&::before': { content: '""', position: 'absolute', left: 0, right: 0, top: 0, height: 3, bgcolor: h.accent, opacity: isZero ? 0.35 : 1 },
+                    ...(active ? { borderColor: h.accent, bgcolor: h.active, backgroundColor: h.active } : {}),
+                    // No lift or movement: only the border colour and a slightly stronger theme shadow change.
+                    '&:hover': { borderColor: active ? h.accent : h.hover, boxShadow: theme.shadows[1] },
+                    '&:focus-visible': { outline: '2px solid', outlineColor: h.accent, outlineOffset: 2 },
                   };
                 }}
               >
+                {/* Row 1: the full label, one line, never truncated */}
                 <Box
-                  aria-hidden="true"
-                  sx={(theme) => ({
-                    width: 36,
-                    height: 36,
-                    borderRadius: '50%',
-                    flexShrink: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    bgcolor: theme.palette.kpi[hue].solid,
-                    color: 'common.white',
-                    opacity: isZero ? 0.7 : 1,
-                    '& svg': { fontSize: 20 },
-                  })}
+                  component="span"
+                  sx={{ fontSize: { xs: 12.5, xl: 13 }, fontWeight: 500, lineHeight: 1.2, color: 'text.secondary', whiteSpace: 'nowrap' }}
                 >
-                  {kpi.icon}
+                  {kpi.label}
                 </Box>
-                <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                  <Box sx={(theme) => ({ fontSize: 28, fontWeight: 700, lineHeight: 1.1, height: '1.1em', color: theme.palette.kpi[hue].number, opacity: isZero ? 0.75 : 1, fontVariantNumeric: 'tabular-nums' })}>
+                {/* Row 2: number left, 28px icon badge right, centred to each other */}
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                  <Box sx={{ fontSize: 28, fontWeight: 600, lineHeight: 1.1, color: isZero ? 'text.disabled' : 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
                     {summaryLoading ? '…' : value}
                   </Box>
-                  {/* Fixed two-line label area on every tile, so the number sits at the same top position whether or not its label wraps. */}
-                  <Box sx={(theme) => ({ mt: 0.25, fontSize: 13, lineHeight: 1.2, fontWeight: 500, color: theme.palette.kpi[hue].label, whiteSpace: 'normal', minHeight: '2.4em' })}>
-                    {kpi.label}
+                  <Box
+                    aria-hidden="true"
+                    sx={(theme) => ({
+                      width: 28,
+                      height: 28,
+                      borderRadius: '8px',
+                      flexShrink: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      bgcolor: theme.palette.kpi[hue].tint,
+                      color: theme.palette.kpi[hue].solid,
+                      opacity: isZero ? 0.6 : 1,
+                      '& svg': { fontSize: 16 },
+                    })}
+                  >
+                    {kpi.icon}
                   </Box>
                 </Box>
               </Card>
