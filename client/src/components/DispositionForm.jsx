@@ -1,6 +1,6 @@
 import { keyframes } from '@emotion/react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Alert, Box, Button, Checkbox, Chip, Divider, FormControlLabel, LinearProgress, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, LinearProgress, TextField, Typography } from '@mui/material';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import CallMadeIcon from '@mui/icons-material/CallMade';
 import ChatBubbleIcon from '@mui/icons-material/ChatBubble';
@@ -13,6 +13,7 @@ import client from '../api/client.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { profileCompleteOf, REQUIRED_PROFILE_FIELDS } from '../utils/leadProfile.js';
 import MentionInput from './MentionInput.jsx';
+import SectionHeading from '../ui/SectionHeading.jsx';
 
 // The server supplies the ordered Agent catalog and its field requirements.
 // Qualification is an independent opt-in decision, never implied by an outcome.
@@ -57,36 +58,9 @@ const DISP_FIELD_LABELS = {
 };
 
 // ── Small helpers ─────────────────────────────────────────────────
-// Section divider with label
+// Section heading: the shared Call Workspace heading style. 24px above, 16px below.
 const FormSection = ({ icon, title, optional = false, sx }) => (
-  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, mt: 2, mb: 1, ...sx }}>
-    <Box
-      component="span"
-      sx={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '6px',
-        fontSize: 11,
-        fontWeight: 700,
-        color: 'text.secondary',
-        textTransform: 'uppercase',
-        letterSpacing: '.06em',
-      }}
-    >
-      {icon && (
-        <Box component="span" sx={{ display: 'inline-flex', color: 'primary.main' }} aria-hidden="true">
-          {icon}
-        </Box>
-      )}
-      {title}
-      {optional && (
-        <Box component="span" sx={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0, color: 'text.disabled', fontSize: 11, ml: 0.5 }}>
-          (Optional)
-        </Box>
-      )}
-    </Box>
-    <Divider />
-  </Box>
+  <SectionHeading icon={icon} optional={optional} sx={{ mt: 3, mb: 2, ...sx }}>{title}</SectionHeading>
 );
 
 // One-tap remark presets (agent workspace). They only fill the free-text
@@ -369,7 +343,7 @@ const DispositionForm = forwardRef(function DispositionForm({
     <Box component="form" onSubmit={handleSubmit} noValidate sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
       {/* ── Form body (fills panel; only Remark History scrolls) ── */}
-      <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflowY: 'auto', px: 1.5, pt: 0.875, pb: 0.5 }}>
+      <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflowY: 'auto', px: 2, pt: 2, pb: 2 }}>
 
         {/* Empty-state hint */}
         {noLead && (
@@ -399,7 +373,7 @@ const DispositionForm = forwardRef(function DispositionForm({
         )}
 
         {heading && (
-          <FormSection icon={<PhoneCallbackIcon sx={{ fontSize: 13 }} />} title={heading} sx={{ mt: 0.25, mb: 1.25 }} />
+          <FormSection icon={<PhoneCallbackIcon sx={{ fontSize: 13 }} />} title={heading} sx={{ mt: 0, mb: 2 }} />
         )}
 
         {/* ── Field: Disposition ─────────────────────────────────── */}
@@ -414,7 +388,7 @@ const DispositionForm = forwardRef(function DispositionForm({
           helperText={errors.dispositionId}
           slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
           fullWidth
-          sx={{ mt: 0, mb: 1.25 }}
+          sx={{ mt: 0 }}
         >
           <option value="">Select Disposition</option>
           {coreDispositions.map((d) => (
@@ -456,7 +430,7 @@ const DispositionForm = forwardRef(function DispositionForm({
               helperText={errors.interestLevel}
               slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
               fullWidth
-              sx={{ mb: 1.25 }}
+              sx={{ mt: 2 }}
             >
               <option value="">Select Priority</option>
               {interestLevels.map((l) => (
@@ -478,9 +452,8 @@ const DispositionForm = forwardRef(function DispositionForm({
                   xs: 'minmax(0, 1fr)',
                   sm: cfg.time ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)',
                 },
-                gap: 1.5,
+                gap: 2,
                 alignItems: 'start',
-                mb: 1.25,
               }}
             >
               <TextField
@@ -524,7 +497,7 @@ const DispositionForm = forwardRef(function DispositionForm({
         {/* ── RNR Limits info ──────────────────────────────────── */}
         {selectedDisp?.name === 'RNR' && (rnrLimitsLoading || rnrLimits) && (
           <Box sx={{
-            mt: 1.5, p: 1.5, borderRadius: 1.5,
+            mt: 2, p: 1.5, borderRadius: 1.5,
             bgcolor: rnrLimits?.isBlocked ? 'error.light' : 'grey.50',
             border: 1, borderColor: rnrLimits?.isBlocked ? 'error.main' : 'divider',
           }}>
@@ -579,7 +552,7 @@ const DispositionForm = forwardRef(function DispositionForm({
             />
 
             {quickRemarks && (
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 1 }} role="group" aria-label="Quick remarks">
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }} role="group" aria-label="Quick remarks">
                 {QUICK_REMARKS.map((text) => (
                   <Chip
                     key={text}

@@ -10,6 +10,7 @@ import StatusChip from '../ui/mui/StatusChip.jsx';
 import TagsBar from './TagsBar.jsx';
 import WhatsAppActionButton from './WhatsAppActionButton.jsx';
 import ReviveLeadButton from './ReviveLeadButton.jsx';
+import { formatDuration } from '../context/AgentContext.jsx';
 
 /* ==========================================================================
    LEAD STATUS STRIP — one compact horizontal activity bar for the call workspace.
@@ -51,12 +52,12 @@ const Item = ({ icon, label, value }) => {
   const v = value || '—';
   return (
     <Tooltip title={v !== '—' ? `${label}: ${v}` : ''} arrow placement="top">
-      <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '2px', minWidth: 0, px: 1.5 }}>
-        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: 10, fontWeight: 700, color: 'text.disabled', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-          <Box component="span" sx={{ display: 'inline-flex', color: 'text.disabled' }} aria-hidden="true">
+      <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '2px', minWidth: 0, overflow: 'hidden', flexShrink: 1, px: { xs: 1, xl: 1.5 } }}>
+        <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, fontSize: 10, fontWeight: 700, color: 'text.disabled', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>
+          <Box component="span" sx={{ display: 'inline-flex', flexShrink: 0, color: 'text.disabled' }} aria-hidden="true">
             {icon}
           </Box>
-          {label}
+          <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</Box>
         </Box>
         <Box
           component="span"
@@ -83,6 +84,7 @@ export default function LeadStatusStrip({
   interactions = [],
   onTagsChange,
   onBreak,
+  breakElapsed = 0,      // ms on the current break (shown while on break)
   breaking = false,
   onBreakIn,
   onBreakOut,
@@ -91,7 +93,7 @@ export default function LeadStatusStrip({
   callControls = null,   // phone chip + Fetch/Start, after the Disposition chip
   endControls = null,    // timer + End Call, just before Break In (active call only)
 }) {
-  const hasActions = Boolean(onBreakIn || onBreakOut || onWhatsApp || endControls);
+  const hasActions = Boolean(onBreakIn || onBreakOut || onWhatsApp || endControls || callControls);
   if (!lead && !hasActions) return null;
 
   const assignedDate = lead ? fmtDate(lead.assignedAt) || fmtDate(lead.createdAt) : null;
@@ -134,11 +136,12 @@ export default function LeadStatusStrip({
         borderColor: 'divider',
         borderRadius: 1.5,
         boxShadow: 'xs',
-        overflowX: 'auto',
-        overflowY: 'hidden',
-        '&::-webkit-scrollbar': { height: 4 },
+        overflow: 'hidden',
+        flexWrap: 'nowrap',
       }}
     >
+      {/* Left: context items. These shrink first (ellipsis); the buttons on the right never do. */}
+      <Box sx={{ flex: '1 1 0', minWidth: 0, display: 'flex', alignItems: 'center', overflow: 'hidden' }}>
       {lead && (
         <>
           {/* First item — no leading divider. */}
@@ -150,9 +153,11 @@ export default function LeadStatusStrip({
           <Divider orientation="vertical" flexItem sx={{ mx: 0 }} />
 
           {/* ── Student tags — inline, compact, single-line ─────────── */}
-          <TagsBar variant="header" lead={lead} readOnly={!onTagsChange} onChange={onTagsChange} />
+          <Box sx={{ minWidth: 0, flexShrink: 1, overflow: 'hidden' }}>
+            <TagsBar variant="header" lead={lead} readOnly={!onTagsChange} onChange={onTagsChange} />
+          </Box>
 
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: 10, fontWeight: 700, color: 'text.disabled', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0, fontSize: 10, fontWeight: 700, color: 'text.disabled', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
             <Box component="span" sx={{ display: 'inline-flex', color: 'text.disabled' }} aria-hidden="true">
               <FlagIcon sx={{ fontSize: 12 }} />
             </Box>
@@ -165,23 +170,26 @@ export default function LeadStatusStrip({
               variant="outlined"
               dot={false}
               title={isDropped ? 'Dropped from the active queue (can be revived)' : 'Current lead status'}
-              sx={{ height: 20, fontSize: 10.5, '& .MuiChip-label': { px: 1 } }}
+              sx={{ flexShrink: 0, height: 20, fontSize: 10.5, '& .MuiChip-label': { px: 1 } }}
             />
           ) : (
-            <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: 'text.disabled', whiteSpace: 'nowrap' }}>—</Typography>
-          )}
-          {callControls && (
-            <Box sx={{ ml: 1.5, display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 1, minWidth: 0 }}>
-              {callControls}
-            </Box>
+            <Typography sx={{ flexShrink: 0, fontSize: 12.5, fontWeight: 600, color: 'text.disabled', whiteSpace: 'nowrap' }}>—</Typography>
           )}
         </>
       )}
+      </Box>
 
-      {/* ── Activity actions (right side) — Revive / Break In / Break Out / WhatsApp ── */}
-      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 1.5 }}>
-        {hasActions && (
-          <Box sx={{ ml: 'auto', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 0.75 }}>
+      {/* ── Right: call group (Phone, Fetch, Start | End + timer), then Break In / Break Out / WhatsApp ── */}
+      {(hasActions || callControls) && (
+        <Box sx={{ flexShrink: 0, ml: 1.5, display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'nowrap' }}>
+          {(callControls || endControls) && (
+            <>
+              {callControls}
+              {endControls}
+              {(onBreakIn || onBreakOut || onWhatsApp) && <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />}
+            </>
+          )}
+          <>
             {lead && onDropStatusChange && isDropped && (
               <ReviveLeadButton
                 lead={lead}
@@ -190,12 +198,13 @@ export default function LeadStatusStrip({
                 title="Bring this lead back into the active queue"
               />
             )}
-            {endControls}
             {onBreakIn && (
               <GlossyActionButton
                 icon={<PauseCircleIcon sx={{ fontSize: 15 }} />}
                 label="Break In"
                 color="#D97706"
+                variant="outline"
+                radius="8px"
                 onClick={onBreakIn}
                 disabled={onBreak || breaking}
                 title="Go on break"
@@ -204,18 +213,21 @@ export default function LeadStatusStrip({
             {onBreakOut && (
               <GlossyActionButton
                 icon={<PlayCircleIcon sx={{ fontSize: 15 }} />}
-                label={breaking && onBreak ? 'Ending…' : 'Break Out'}
-                color="#0f766e"
+                label={breaking && onBreak ? 'Ending…' : onBreak ? `Break Out · ${formatDuration(breakElapsed)}` : 'Break Out'}
+                color="#D97706"
+                variant="outline"
+                tone={onBreak ? 'amber' : 'neutral'}
+                radius="8px"
                 onClick={onBreakOut}
                 disabled={!onBreak || breaking}
                 loading={breaking && onBreak}
                 title="End break and resume work"
               />
             )}
-            {lead && onWhatsApp && <WhatsAppActionButton onClick={onWhatsApp} />}
-          </Box>
-        )}
-      </Box>
+            {lead && onWhatsApp && <WhatsAppActionButton onClick={onWhatsApp} variant="outline" radius="8px" />}
+          </>
+        </Box>
+      )}
     </Box>
   );
 }

@@ -26,7 +26,7 @@ export default function CounselorHandoffButton() {
     finally { setBusy(false); }
   };
   return <>
-    <Box sx={{ mt: 2, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
+    <Box sx={{ mt: 3 }}>
       <SecondaryButton
         size="small"
         startIcon={<SupportAgentIcon sx={{ fontSize: 15 }} />}

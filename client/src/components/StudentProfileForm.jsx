@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Box, Button, Chip, Grid, IconButton, Popover, Skeleton, TextField, Tooltip, Typography } from '@mui/material';
+import { Box, Button, Chip, Grid, IconButton, InputAdornment, Popover, Skeleton, TextField, Tooltip, Typography } from '@mui/material';
 import AddCircleIcon from '@mui/icons-material/AddCircle';
 import CloseIcon from '@mui/icons-material/Close';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import GroupIcon from '@mui/icons-material/Group';
 import HowToRegIcon from '@mui/icons-material/HowToReg';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import PersonIcon from '@mui/icons-material/Person';
 import PublicIcon from '@mui/icons-material/Public';
 import SchoolIcon from '@mui/icons-material/School';
@@ -20,7 +21,10 @@ import UniversityFinderPanel from './university/UniversityFinderPanel.jsx';
 import ShortlistPanel from './university/ShortlistPanel.jsx';
 import ApplicationsPanel from './application/ApplicationsPanel.jsx';
 import { useApplications } from '../hooks/useApplications.js';
+import SectionHeading from '../ui/SectionHeading.jsx';
 import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
+import AppTabs from '../ui/mui/AppTabs.jsx';
 
 /* ==========================================================================
    STUDENT PROFILE — editable data-entry panel (center column).
@@ -119,34 +123,26 @@ const partialMask = (value, type) => {
 
 // ── Small presentational helpers ───────────────────────────────────
 function SectionTitle({ icon, title }) {
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 14, fontWeight: 700, letterSpacing: '-0.01em', color: 'text.primary', mb: 1 }}>
-      <Box component="span" sx={{ display: 'inline-flex', color: 'primary.main' }} aria-hidden="true">
-        {icon}
-      </Box>
-      {title}
-      <Box sx={{ flex: 1, height: 1, bgcolor: 'divider', ml: 0.5 }} />
-    </Box>
-  );
+  return <SectionHeading icon={icon} sx={{ mb: 2 }}>{title}</SectionHeading>;
 }
 
-// Small labeled detail rendered inside the compact agent Workspace student
-// header as a compact pill ("INTAKE  Spring 2027"). The label and value are
-// always visible; the value compresses with an ellipsis when the viewport
-// narrows so the single header bar never overflows.
-function HeaderDetail({ label, value }) {
-  const text = display(value);
-  return (
-    <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minWidth: 0, height: 26, borderRadius: '999px', px: 1, bgcolor: 'primary.soft', border: 1, borderColor: 'primary.border', color: 'text.secondary', flexShrink: 1 }}>
-      <Box component="span" sx={{ flexShrink: 0, fontSize: 9.5, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'inherit', whiteSpace: 'nowrap', lineHeight: 1.2 }}>
-        {label}
-      </Box>
-      <Box component="span" sx={{ fontSize: 12.5, fontWeight: 600, color: 'text.primary', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, maxWidth: 160 }} title={text}>
-        {text}
-      </Box>
-    </Box>
-  );
-}
+// Fields the agent can never edit (Student ID, Email): one look everywhere,
+// light grey fill, normal 1px border, small lock icon.
+const READ_ONLY_FIELD_SX = {
+  '& .MuiOutlinedInput-root.Mui-disabled': {
+    bgcolor: 'action.hover',
+    '& fieldset': { borderColor: 'divider', borderWidth: 1 },
+  },
+  '& .MuiInputBase-input.Mui-disabled': { color: 'text.secondary', WebkitTextFillColor: 'currentColor' },
+  '& .MuiInputLabel-root.Mui-disabled': { color: 'text.secondary' },
+};
+const lockAdornment = {
+  endAdornment: (
+    <InputAdornment position="end">
+      <LockOutlinedIcon aria-label="Read-only" titleAccess="Read-only" sx={{ fontSize: 14, color: 'text.disabled' }} />
+    </InputAdornment>
+  ),
+};
 
 // ── Quick-contact reveal pill (Email / Mobile) ─────────────────────────
 // Sensitive contact values are hidden by default: the pill shows only the
@@ -194,7 +190,6 @@ function RevealPill({ label, value, onReveal }) {
           flexShrink: 1, minWidth: 0,
           transition: 'background-color 120ms ease, border-color 120ms ease',
           '&:hover': { bgcolor: 'primary.border', borderColor: 'primary.main', color: 'primary.main' },
-          '&:hover .header-view-hint': { display: 'inline-flex' },
         }}
       >
         <Typography component="span" sx={{ fontSize: 9.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'inherit', whiteSpace: 'nowrap', lineHeight: 1.2 }}>
@@ -202,15 +197,14 @@ function RevealPill({ label, value, onReveal }) {
         </Typography>
         <Typography
           component="span"
-          className="header-view-hint"
           sx={{
-            display: 'none', alignItems: 'center', gap: 0.25,
+            display: 'inline-flex', alignItems: 'center', gap: 0.25,
             fontSize: 9.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em',
             color: 'primary.main', whiteSpace: 'nowrap', lineHeight: 1,
           }}
         >
           <VisibilityIcon sx={{ fontSize: 11 }} />
-          View
+          Show
         </Typography>
       </Box>
       <Popover
@@ -262,6 +256,7 @@ export default function StudentProfileForm({
   // Agent Call Workspace: show the tabbed form as soon as a lead is loaded and
   // let the whole column scroll. Off by default: other desks are unchanged.
   alwaysShowForm = false,
+  scriptToggle = null,   // { open, onToggle }: "Call Script" button at the right end of the name row
   onLeadUpdated,
 }) {
   const { countries, universities, loadingCountries, loadingUniversities } = useLookups('');
@@ -476,7 +471,8 @@ export default function StudentProfileForm({
             value={lead?.referenceId ?? ''}
             disabled
             fullWidth
-            slotProps={{ inputLabel: { shrink: true } }}
+            sx={READ_ONLY_FIELD_SX}
+            slotProps={{ inputLabel: { shrink: true }, input: lockAdornment }}
           />
         </Grid>
         <Grid size={{ xs: 12, md: 6, xl: 4 }}>
@@ -502,7 +498,8 @@ export default function StudentProfileForm({
             value={editable ? (lead?.email ?? '') : partialMask(lead?.email, 'email')}
             disabled
             fullWidth
-            slotProps={{ inputLabel: { shrink: true } }}
+            sx={READ_ONLY_FIELD_SX}
+            slotProps={{ inputLabel: { shrink: true }, input: lockAdornment }}
           />
         </Grid>
         <Grid size={{ xs: 12, md: 6, xl: 4 }}>
@@ -576,13 +573,6 @@ export default function StudentProfileForm({
       <Typography sx={{ fontSize: 12.5, color: 'text.disabled', py: 2.5, textAlign: 'center' }}>
         No additional personal information to display.
       </Typography>
-      {compact && (
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 1.5 }}>
-          <SecondaryButton size="small" onClick={() => setShowEditForm(false)} disabled={saving}>
-            Done
-          </SecondaryButton>
-        </Box>
-      )}
     </Box>
   );
   };
@@ -767,13 +757,6 @@ export default function StudentProfileForm({
   const scrollAll = alwaysShowForm && compact;
 
   const renderStudentHeader = () => {
-    const countryName = countries.find((c) => c.id === form?.countryPreferred)?.name;
-    const countryValue = countryName
-      || (typeof lead?.countryPreferred === 'object' && lead?.countryPreferred
-        ? lead.countryPreferred.name || lead.countryPreferred.code || lead.countryPreferred.label
-        : null)
-      || '—';
-
     // Agent Call Workspace (compact): ONE single-line student header bar —
     // name (visually strongest, first), then EMAIL | MOBILE as compact reveal
     // pills (values hidden until View is clicked), then Intake | Country as
@@ -838,9 +821,22 @@ export default function StudentProfileForm({
                 })
               }
             />
-            <HeaderDetail label="Intake" value={lead ? form?.intake : null} />
-            <HeaderDetail label="Country" value={lead ? countryValue : null} />
           </Box>
+          {scriptToggle && (
+            <SecondaryButton
+              size="small"
+              startIcon={<AutoAwesomeIcon sx={{ fontSize: 15 }} />}
+              onClick={scriptToggle.onToggle}
+              aria-pressed={scriptToggle.open}
+              title={scriptToggle.open ? 'Close the call script panel' : 'Open the call script panel'}
+              sx={{
+                ml: 'auto', flexShrink: 0, borderRadius: '8px',
+                ...(scriptToggle.open ? { bgcolor: 'primary.soft', borderColor: 'primary.main', color: 'primary.main', fontWeight: 700 } : { color: 'text.primary', borderColor: 'divider' }),
+              }}
+            >
+              Call Script
+            </SecondaryButton>
+          )}
           {/* <SecondaryButton
             size="small"
             startIcon={<EditIcon sx={{ fontSize: 14 }} />}
@@ -893,9 +889,21 @@ export default function StudentProfileForm({
 
       {(panelVisible && form && lead) && (
         <>
+          {scrollAll && (
+            <Box sx={{ flexShrink: 0, position: 'sticky', top: 0, zIndex: 2, bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider', px: 1, minWidth: 0 }}>
+              <AppTabs
+                tabs={tabs}
+                value={activeTab}
+                onChange={setActiveTab}
+                ariaLabel="Student profile sections"
+                allowScrollButtonsMobile
+                sx={{ minHeight: 40 }}
+              />
+            </Box>
+          )}
           {/* ── Tab bar — compact rounded "cute" pills, directly under the header.
                  Single non-wrapping row (horizontal scroll if it overflows) ── */}
-          <Box sx={{ flexShrink: 0, borderBottom: 1, borderColor: 'divider', bgcolor: 'grey.50', display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 0.75, px: 1.5, py: 0.75, overflowX: 'auto', overflowY: 'hidden', ...(scrollAll ? { position: 'sticky', top: 0, zIndex: 2, flexWrap: 'wrap', overflowX: 'visible' } : {}), msOverflowStyle: 'none', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
+          {!scrollAll && <Box sx={{ flexShrink: 0, borderBottom: 1, borderColor: 'divider', bgcolor: 'grey.50', display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 0.75, px: 1.5, py: 0.75, overflowX: 'auto', overflowY: 'hidden', msOverflowStyle: 'none', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
             {tabs.map((t) => {
               const active = activeTab === t.id;
               return (
@@ -946,10 +954,10 @@ export default function StudentProfileForm({
             {readOnly && (
               <Chip size="small" label="Read-only" sx={{ flexShrink: 0, mr: 0.5, ml: 'auto', height: 20, fontSize: 10.5, fontWeight: 700, color: 'text.secondary', border: 1, borderColor: 'divider', bgcolor: 'background.paper' }} />
             )}
-          </Box>
+          </Box>}
 
           {/* ── Active section (this is the only region that scrolls) ── */}
-          <Box sx={{ ...(scrollAll ? { flex: '0 0 auto' } : { flex: 1, minHeight: 0, overflowY: 'auto' }), mx: 1.5, px: 0.5, py: 1 }}>
+          <Box sx={{ ...(scrollAll ? { flex: '0 0 auto' } : { flex: 1, minHeight: 0, overflowY: 'auto' }), mx: 1.5, px: 0.5, py: 2 }}>
             {activeTab === 'personal' && renderPersonal()}
             {activeTab === 'academic' && renderAcademic()}
             {activeTab === 'preferences' && renderPreferences()}

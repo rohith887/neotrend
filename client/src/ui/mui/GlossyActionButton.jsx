@@ -11,7 +11,9 @@ import { alpha } from '@mui/material/styles';
  * is the current primary next step — never more than one at a time.
  * Purely presentational: click/disabled/loading stay with the caller.
  */
-export default function GlossyActionButton({ icon, label, color, disabled, loading, onClick, pulse, title, size = 'small' }) {
+// variant 'outline' is the neutral outline look (paper fill, divider border); tone 'amber' tints
+// it for the on-break state. `radius` lets a group of buttons share one corner radius.
+export default function GlossyActionButton({ icon, label, color, disabled, loading, onClick, pulse, title, size = 'small', variant = 'filled', tone = 'neutral', radius = '10px' }) {
   const dense = size === 'small';
   return (
     <Box
@@ -28,7 +30,7 @@ export default function GlossyActionButton({ icon, label, color, disabled, loadi
         py: dense ? '7px' : '9px',
         px: dense ? '14px' : '16px',
         border: '1px solid',
-        borderRadius: '10px',
+        borderRadius: radius,
         fontSize: dense ? 13 : 14,
         fontWeight: 700,
         fontFamily: 'inherit',
@@ -41,6 +43,15 @@ export default function GlossyActionButton({ icon, label, color, disabled, loadi
               bgcolor: 'action.hover',
               borderColor: 'divider',
               boxShadow: 'none',
+            }
+          : variant === 'outline'
+          ? {
+              color: tone === 'amber' ? 'warning.dark' : 'text.primary',
+              bgcolor: tone === 'amber' ? 'warning.soft' : 'background.paper',
+              borderColor: tone === 'amber' ? 'warning.border' : 'divider',
+              boxShadow: 'none',
+              '&:hover': { bgcolor: tone === 'amber' ? 'warning.soft' : 'action.hover', borderColor: tone === 'amber' ? 'warning.main' : 'text.disabled' },
+              '&:active': { transform: 'translateY(1px)' },
             }
           : {
               color: '#ffffff',
@@ -64,7 +75,7 @@ export default function GlossyActionButton({ icon, label, color, disabled, loadi
           : {}),
       }}
     >
-      {loading ? <CircularProgress size={dense ? 13 : 14} sx={{ color: disabled ? 'text.disabled' : '#fff' }} /> : icon}
+      {loading ? <CircularProgress size={dense ? 13 : 14} sx={{ color: disabled || variant === 'outline' ? 'text.disabled' : '#fff' }} /> : icon}
       {label}
     </Box>
   );

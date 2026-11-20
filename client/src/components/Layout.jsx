@@ -18,7 +18,6 @@ import { useAgent, CALL_STATUS, CALL_ACTIVE, formatDuration } from '../context/A
 import { setNavigate } from '../api/navigation.js';
 import { rolesForNav } from './Sidebar.jsx';
 import GlossyActionButton from '../ui/mui/GlossyActionButton.jsx';
-import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
 import StatusChip from '../ui/mui/StatusChip.jsx';
 import Sidebar from './Sidebar.jsx';
 import Header from './Header.jsx';
@@ -235,7 +234,7 @@ export default function Layout() {
     const {
       callStatus, lead, fetchingLead, restoringCall, startCall, endCall, fetchCall,
       setOnDispositionSaved, activeCall, callRefs, phone, recovering,
-      availability, breaking, openBreakModal, endBreak,
+      availability, breaking, openBreakModal, endBreak, breakElapsed,
     } = useAgent();
 
     // ── Derived call-control state (single source of truth) ──────
@@ -422,32 +421,33 @@ export default function Layout() {
                     minWidth: 0,
                     fontSize: 12,
                     fontWeight: 700,
-                    px: 1,
-                    py: 0.5,
-                    borderRadius: '999px',
+                    px: '12px',
+                    height: 32,
+                    boxSizing: 'border-box',
+                    borderRadius: '8px',
                     border: 1,
                     cursor: 'pointer',
-                    // registered → green · connecting → neutral · offline (not registered, no error) → amber ·
-                    // registration error → red, with the error text shown in the chip itself.
-                    color: phone.state === 'registered' ? 'success.dark'
-                      : phone.state === 'connecting' ? 'text.secondary'
-                        : phone.error ? 'error.main' : 'warning.dark',
-                    bgcolor: phone.state === 'registered' ? 'success.soft'
-                      : phone.state === 'connecting' ? 'action.hover'
-                        : phone.error ? 'error.soft' : 'warning.soft',
-                    borderColor: phone.state === 'registered' ? 'success.border'
-                      : phone.state === 'connecting' ? 'divider'
-                        : phone.error ? 'error.border' : 'warning.border',
-                    '&:hover': { filter: 'brightness(0.97)' },
+                    // Neutral outline like the other strip buttons; the registration state is
+                    // shown by the icon colour (registered green, offline amber, error red)
+                    // and, for an error, the message text.
+                    color: 'text.primary',
+                    bgcolor: 'background.paper',
+                    borderColor: phone.error && phone.state !== 'registered' ? 'error.border' : 'divider',
+                    '&:hover': { bgcolor: 'action.hover', borderColor: 'text.disabled' },
                   }}
                 >
-                  <SipIcon sx={{ fontSize: 14, flexShrink: 0 }} />
+                  <SipIcon sx={{
+                    fontSize: 14, flexShrink: 0,
+                    color: phone.state === 'registered' ? 'success.main'
+                      : phone.state === 'connecting' ? 'text.disabled'
+                        : phone.error ? 'error.main' : 'warning.main',
+                  }} />
                   {phone.state === 'registered' ? (
                     `Phone ${phone.extension || ''}`.trim()
                   ) : phone.state === 'connecting' ? (
                     'Phone connecting…'
                   ) : phone.error ? (
-                    <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'error.main' }}>
                       Phone error: <Box component="span" sx={{ fontWeight: 500 }}>{phone.error}</Box>
                     </Box>
                   ) : (
@@ -461,6 +461,8 @@ export default function Layout() {
                   icon={<CallReceivedIcon sx={{ fontSize: 15 }} />}
                   label="Fetching…"
                   color="#0f766e"
+                  variant="outline"
+                  radius="8px"
                   disabled
                   loading
                   title="Fetching the next lead…"
@@ -470,22 +472,22 @@ export default function Layout() {
                   {callStatus === CALL_STATUS.ENDED && (
                     <StatusChip
                       status="Wrap-up"
-                      tone="warning"
+                      tone="neutral"
                       dot={false}
                       title="Call ended. Choose the call outcome and submit it."
                       sx={{ height: 24, fontSize: 12, fontWeight: 600 }}
                     />
                   )}
-                  <SecondaryButton
-                    size="small"
-                    startIcon={<CallReceivedIcon sx={{ fontSize: 15 }} />}
+                  <GlossyActionButton
+                    icon={<CallReceivedIcon sx={{ fontSize: 15 }} />}
+                    label="Fetch Call"
+                    color="#0f766e"
+                    variant="outline"
+                    radius="8px"
                     onClick={async () => { if (await fetchCall()) navigate('workspace'); }}
                     disabled={!canFetchCall}
                     title="Skip to the next lead"
-                    sx={{ whiteSpace: 'nowrap' }}
-                  >
-                    Fetch Call
-                  </SecondaryButton>
+                  />
                   {/* Single entry point for the softphone: Start Call OPENS the
                       dialer (dial pad, hold, mute, transfer, conference, DTMF,
                       hang up) instead of placing a call blind. The widget's own
@@ -496,6 +498,7 @@ export default function Layout() {
                     icon={<CallMadeIcon sx={{ fontSize: 15 }} />}
                     label="Start Call"
                     color="#166534"
+                    radius="8px"
                     onClick={() => setDialerOpen(true)}
                     disabled={!canStartCall}
                     pulse={canStartCall}
@@ -507,6 +510,8 @@ export default function Layout() {
                   icon={<CallReceivedIcon sx={{ fontSize: 15 }} />}
                   label="Fetch Call"
                   color="#0f766e"
+                  variant="outline"
+                  radius="8px"
                   onClick={async () => { if (await fetchCall()) navigate('workspace'); }}
                   disabled={!canFetchCall}
                   title="Fetch the next lead to call"
@@ -523,6 +528,7 @@ export default function Layout() {
           icon={<CallEndIcon sx={{ fontSize: 15 }} />}
           label="End Call"
           color="#B91C1C"
+          radius="8px"
           onClick={endCall}
           disabled={!callActive || !endCall || !canEndCall}
           loading={callEnding}
@@ -533,6 +539,8 @@ export default function Layout() {
             icon={<AutoAwesomeIcon sx={{ fontSize: 15 }} />}
             label="Call Assist"
             color="#7C3AED"
+            variant="outline"
+            radius="8px"
             onClick={() => setCallAssistOpen(true)}
             title="Reopen Call Assist for this call"
           />
@@ -555,7 +563,7 @@ export default function Layout() {
         {/* Break controls previously lived on the empty desk. Keep the same
             controls reachable without requiring an empty caller page. */}
         {!lead && !restoringCall && (!callActive || workspaceView) && <Box sx={{ px: '18px', pt: '10px' }}>
-          <LeadStatusStrip onBreak={availability === 'break'} breaking={breaking}
+          <LeadStatusStrip onBreak={availability === 'break'} breakElapsed={breakElapsed} breaking={breaking}
             onBreakIn={openBreakModal} onBreakOut={endBreak} endControls={stripEndControls} />
         </Box>}
         <Box component="main" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>

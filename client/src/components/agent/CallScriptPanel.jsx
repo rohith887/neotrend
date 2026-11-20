@@ -1,30 +1,31 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, IconButton, Typography } from '@mui/material';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import CheckIcon from '@mui/icons-material/Check';
+import CloseIcon from '@mui/icons-material/Close';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
-import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { fetchCallAssistContext } from '../../api/leads.js';
 import { CALL_STATUS, useAgent } from '../../context/AgentContext.jsx';
+import SectionHeading from '../../ui/SectionHeading.jsx';
 
 /* ==========================================================================
    CALL SCRIPT PANEL: Agent Call Workspace, right-hand side panel beside the
    profile form (full height of the profile area).
 
-   A toggle arrow on its left edge collapses it to a thin handle, so the form
-   gets the full width. Default: open while a call is dialing or connected,
-   collapsed otherwise; the agent's last choice is remembered in
-   localStorage and wins over the default from then on.
+   Opened with the "Call Script" button in the student-name row and closed with
+   the X in the panel's own header. When closed nothing is shown on the right
+   edge and the profile form uses the full width. Default: open while a call is
+   dialing or connected, closed otherwise; the agent's last choice is
+   remembered in localStorage and wins over the default from then on.
 
-   The script (opening line, talking points, next question) loads only when
-   the agent asks for it, because the endpoint records a "Call assist opened"
-   audit event. Shows no contact details. Read-only; no API changes.
+   While the panel is open the script (opening line, talking points, next
+   question) is shown directly. It is fetched when the panel is open for a
+   lead, once per lead, which records the usual "Call assist opened" audit
+   event. Shows no contact details. Read-only; no API changes.
    ========================================================================== */
 
 const STORAGE_KEY = 'tasa.callScriptPanel.open';
 const PANEL_WIDTH = 340;
-const HANDLE_WIDTH = 30;
 
 const readChoice = () => {
   try {
@@ -36,27 +37,41 @@ const writeChoice = (open) => {
   try { window.localStorage.setItem(STORAGE_KEY, open ? '1' : '0'); } catch { /* storage unavailable */ }
 };
 
-/* ── Call script (Call Assist content, on demand) ──────────────────────── */
-
-function CallScript({ leadId }) {
+/* Loads the script for `leadId` the first time the panel is open for it. */
+function useCallScript(leadId, active) {
   const [state, setState] = useState({ status: 'idle', context: null, error: null });
-  const [copied, setCopied] = useState(false);
-
-  // A new lead never inherits the previous student's script.
-  useEffect(() => { setState({ status: 'idle', context: null, error: null }); }, [leadId]);
+  const loadedFor = useRef(null);
 
   const load = useCallback(async () => {
     if (!leadId) return;
+    loadedFor.current = leadId;
     setState({ status: 'loading', context: null, error: null });
     try {
       const context = await fetchCallAssistContext(leadId);
-      setState({ status: 'ready', context, error: null });
+      if (loadedFor.current === leadId) setState({ status: 'ready', context, error: null });
     } catch (err) {
-      setState({ status: 'error', context: null, error: err?.response?.data?.message || 'Could not load the call script' });
+      if (loadedFor.current === leadId) {
+        setState({ status: 'error', context: null, error: err?.response?.data?.message || 'Could not load the call script' });
+      }
     }
   }, [leadId]);
 
-  const generated = state.context?.generated;
+  // A new lead never inherits the previous student's script.
+  useEffect(() => {
+    loadedFor.current = null;
+    setState({ status: 'idle', context: null, error: null });
+  }, [leadId]);
+
+  useEffect(() => {
+    if (active && leadId && loadedFor.current !== leadId) load();
+  }, [active, leadId, load]);
+
+  return { ...state, reload: load };
+}
+
+function ScriptBody({ status, context, error, reload }) {
+  const [copied, setCopied] = useState(false);
+  const generated = context?.generated;
   const copy = () => {
     if (!generated?.openingScript) return;
     navigator.clipboard?.writeText?.(generated.openingScript).catch?.(() => {});
@@ -64,17 +79,7 @@ function CallScript({ leadId }) {
     window.setTimeout(() => setCopied(false), 1600);
   };
 
-  if (state.status === 'idle') {
-    return (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-        <Button size="small" variant="outlined" startIcon={<AutoAwesomeIcon sx={{ fontSize: 15 }} />} onClick={load}>
-          Show call script
-        </Button>
-        <Typography sx={{ fontSize: 12, color: 'text.disabled' }}>Opening line, talking points and the next question for this student.</Typography>
-      </Box>
-    );
-  }
-  if (state.status === 'loading') {
+  if (status === 'idle' || status === 'loading') {
     return (
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <CircularProgress size={14} />
@@ -82,10 +87,10 @@ function CallScript({ leadId }) {
       </Box>
     );
   }
-  if (state.status === 'error') {
+  if (status === 'error') {
     return (
-      <Alert severity="warning" sx={{ fontSize: 12 }} action={<Button size="small" onClick={load}>Retry</Button>}>
-        {state.error}
+      <Alert severity="warning" sx={{ fontSize: 12 }} action={<Button size="small" onClick={reload}>Retry</Button>}>
+        {error}
       </Alert>
     );
   }
@@ -95,7 +100,7 @@ function CallScript({ leadId }) {
     return <Typography sx={{ fontSize: 12, color: 'text.disabled' }}>No script suggestions for this student yet.</Typography>;
   }
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       {generated?.openingScript && (
         <Box sx={{ position: 'relative', bgcolor: 'primary.soft', border: 1, borderColor: 'primary.border', borderRadius: 1.5, p: 1.25, pr: 5 }}>
           <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary', mb: 0.25 }}>Opening</Typography>
@@ -108,8 +113,8 @@ function CallScript({ leadId }) {
       )}
       {focus.length > 0 && (
         <Box>
-          <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary', mb: 0.25 }}>Talk about</Typography>
-          <Box component="ul" sx={{ m: 0, pl: 2.25, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+          <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary', mb: 0.5 }}>Talk about</Typography>
+          <Box component="ul" sx={{ m: 0, pl: 2.25, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
             {focus.map((point) => (
               <Typography component="li" key={point} sx={{ fontSize: 13, lineHeight: 1.45, color: 'text.primary' }}>{point}</Typography>
             ))}
@@ -118,7 +123,7 @@ function CallScript({ leadId }) {
       )}
       {generated?.nextQuestion && (
         <Box>
-          <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary', mb: 0.25 }}>Ask next</Typography>
+          <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary', mb: 0.5 }}>Ask next</Typography>
           <Typography sx={{ fontSize: 13, color: 'text.primary', lineHeight: 1.5 }}>“{generated.nextQuestion}”</Typography>
         </Box>
       )}
@@ -126,25 +131,29 @@ function CallScript({ leadId }) {
   );
 }
 
-/* ── Panel ─────────────────────────────────────────────────────────────── */
-
-export default function CallScriptPanel({ lead }) {
+/* Open/closed state, shared by the toggle button (student header) and the panel. */
+export function useCallScriptPanel() {
   const { callStatus } = useAgent();
   const callLive = callStatus === CALL_STATUS.DIALING || callStatus === CALL_STATUS.CONNECTED;
   const [choice, setChoice] = useState(readChoice);   // null = no saved choice, use the default
   const open = choice ?? callLive;
-  const toggle = () => { const next = !open; setChoice(next); writeChoice(next); };
-  if (!lead) return null;
+  const setOpen = useCallback((next) => { setChoice(next); writeChoice(next); }, []);
+  const toggle = useCallback(() => setOpen(!open), [open, setOpen]);
+  return { open, setOpen, toggle };
+}
+
+export default function CallScriptPanel({ lead, open, onClose }) {
+  // Always mounted so the script is fetched once per lead, not on every open.
+  const script = useCallScript(lead?._id, open && !!lead);
+  if (!lead || !open) return null;
 
   return (
     <Box
       component="aside"
       aria-label="Call script"
       sx={{
-        position: 'relative',
         flexShrink: 0,
-        width: { xs: '100%', md: open ? PANEL_WIDTH : HANDLE_WIDTH },
-        transition: 'width 160ms ease',
+        width: { xs: '100%', md: PANEL_WIDTH },
         borderLeft: { md: 1 },
         borderTop: { xs: 1, md: 0 },
         borderColor: 'divider',
@@ -152,48 +161,18 @@ export default function CallScriptPanel({ lead }) {
         display: 'flex',
         flexDirection: 'column',
         minHeight: 0,
+        overflow: 'hidden',
       }}
     >
-      {/* Toggle arrow on the panel's edge */}
-      <IconButton
-        size="small"
-        onClick={toggle}
-        aria-label={open ? 'Collapse call script' : 'Open call script'}
-        aria-expanded={open}
-        title={open ? 'Collapse call script' : 'Open call script'}
-        sx={{
-          display: { xs: 'none', md: 'inline-flex' },
-          position: 'absolute', top: 14, left: -13, zIndex: 3, width: 26, height: 26,
-          bgcolor: 'background.paper', border: 1, borderColor: 'divider', boxShadow: 'xs',
-          '&:hover': { bgcolor: 'action.hover', borderColor: 'primary.main' },
-        }}
-      >
-        {open ? <ChevronRightIcon sx={{ fontSize: 18 }} /> : <ChevronLeftIcon sx={{ fontSize: 18 }} />}
-      </IconButton>
-
-      {open ? (
-        <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: 1.5, py: 1.25 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1.25 }}>
-            <AutoAwesomeIcon sx={{ fontSize: 15, color: 'primary.main' }} />
-            <Typography component="h3" sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              Call script
-            </Typography>
-          </Box>
-          <CallScript leadId={lead._id} />
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', p: 2 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+          <SectionHeading icon={<AutoAwesomeIcon />} sx={{ mb: 0, flex: 1 }}>Call script</SectionHeading>
+          <IconButton size="small" onClick={onClose} aria-label="Close call script" title="Close call script" sx={{ flexShrink: 0 }}>
+            <CloseIcon sx={{ fontSize: 18 }} />
+          </IconButton>
         </Box>
-      ) : (
-        <Box
-          component="button"
-          type="button"
-          onClick={toggle}
-          aria-label="Open call script"
-          sx={{ display: { xs: 'none', md: 'flex' }, flex: 1, minHeight: 0, alignItems: 'flex-start', justifyContent: 'center', pt: 6, border: 'none', bgcolor: 'transparent', cursor: 'pointer', color: 'text.secondary', fontFamily: 'inherit', '&:hover': { color: 'primary.main', bgcolor: 'action.hover' } }}
-        >
-          <Typography sx={{ writingMode: 'vertical-rl', fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
-            Call script
-          </Typography>
-        </Box>
-      )}
+        <ScriptBody {...script} />
+      </Box>
     </Box>
   );
 }

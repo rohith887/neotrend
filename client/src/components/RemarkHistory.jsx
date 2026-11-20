@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Box, Button, Chip, Divider, Typography } from '@mui/material';
+import { Box, Button, Chip, Typography } from '@mui/material';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ForumIcon from '@mui/icons-material/Forum';
 import PersonIcon from '@mui/icons-material/Person';
 import { groupRnrRuns, runDateRange } from '../utils/rnrRuns.js';
+import SectionHeading from '../ui/SectionHeading.jsx';
 
 /* ── Small helpers (kept local; same data shape as ActivityPanel) ────── */
 
@@ -37,20 +38,6 @@ function DispositionChip({ name, color }) {
         }),
       }}
     />
-  );
-}
-
-/* ── Section header ──────────────────────────────────────────────────── */
-function SectionHeader({ icon, title }) {
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', pt: 1.5, pb: 0.75 }}>
-      <Box component="span" sx={{ display: 'inline-flex', color: 'primary.main' }} aria-hidden="true">
-        {icon}
-      </Box>
-      <Typography sx={{ fontSize: 10.5, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-        {title}
-      </Typography>
-    </Box>
   );
 }
 
@@ -162,8 +149,8 @@ function RnrRunCard({ items, expanded, onToggle }) {
   }
   return (
     <Box sx={{
-      border: 1, borderColor: 'divider', borderStyle: 'dashed', borderRadius: 1, px: 1.25, py: 0.75,
-      display: 'flex', flexDirection: 'column', gap: 0.375, bgcolor: 'action.hover',
+      border: 1, borderColor: 'divider', borderRadius: 1, px: 1.25, py: 0.75,
+      display: 'flex', flexDirection: 'column', gap: 0.375,
     }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, justifyContent: 'space-between' }}>
         <DispositionChip name={`RNR ×${items.length}`} color={dispColor(latest)} />
@@ -203,10 +190,9 @@ export default function RemarkHistory({ interactions = [], maxHeight = 220, fill
 
   return (
     <Box sx={fill ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } : undefined}>
-      <Divider sx={{ mt: 1.5 }} />
-      <SectionHeader icon={<ForumIcon sx={{ fontSize: 13 }} />} title="Remark History" />
+      <SectionHeading icon={<ForumIcon sx={{ fontSize: 13 }} />} sx={{ mt: 3, mb: 2 }}>Remark History</SectionHeading>
       {fill ? (
-        <Box sx={{ flex: 1, minHeight: 0, mt: 0.5 }}>
+        <Box sx={{ flex: 1, minHeight: 0 }}>
           {remarks.length === 0 ? (
             <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Typography sx={{ fontSize: 11.5, color: 'text.disabled', textAlign: 'center', lineHeight: 1.4 }}>
@@ -220,7 +206,7 @@ export default function RemarkHistory({ interactions = [], maxHeight = 220, fill
           )}
         </Box>
       ) : (
-        <Box sx={{ mt: 0.5 }}>
+        <Box>
           {remarks.length === 0 ? (
             <Typography sx={{ fontSize: 11.5, color: 'text.disabled', py: 1, lineHeight: 1.4 }}>
               No remarks yet — notes from saved dispositions appear here.

@@ -30,7 +30,7 @@ import StudentProfileForm from './StudentProfileForm.jsx';
 import LeadStatusStrip from './LeadStatusStrip.jsx';
 import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
   import DispositionPanel from './DispositionPanel.jsx';
-  import CallScriptPanel from './agent/CallScriptPanel.jsx';
+  import CallScriptPanel, { useCallScriptPanel } from './agent/CallScriptPanel.jsx';
   import SupervisorDispositionPanel from './supervisor/SupervisorDispositionPanel.jsx';
   import StatusChip from '../ui/mui/StatusChip.jsx';
   import WhatsAppActionButton from './WhatsAppActionButton.jsx';
@@ -106,6 +106,7 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
     const {
       availability,
       breaking,
+      breakElapsed,
       openBreakModal,
       endBreak,
       fetchCall,
@@ -119,6 +120,7 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
     } = ctx;
 
     const { push } = useToast();
+    const scriptPanel = useCallScriptPanel();
 
     const isAgent = role === 'agent';
     const isSupervisor = role === 'supervisor' || mode === 'supervisor';
@@ -328,6 +330,7 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
               onLeadSaved?.(fresh);
             }}
             onBreak={onBreak}
+            breakElapsed={breakElapsed}
             breaking={breaking}
             onBreakIn={openBreakModal}
             onBreakOut={endBreak}
@@ -537,20 +540,8 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
                   />
                 </Box>
 
-                {/* ── Discard + Submit Disposition — anchored bottom of workflow panel ── */}
-                <Box sx={{ flexShrink: 0, mt: 'auto', borderTop: 1, borderColor: 'divider', px: 1.5, py: 1, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.75, flexWrap: 'wrap', bgcolor: 'background.paper' }}>
-                  {/* Resets unsaved student-profile edits only; the selected call
-                      outcome and remarks are kept. Disabled until something changed
-                      (same rule as the supervisor view). */}
-                  <SecondaryButton
-                    size="small"
-                    startIcon={<RestartAltIcon sx={{ fontSize: 13 }} />}
-                    onClick={discardProfile}
-                    disabled={dispoState?.submitting || !profileDirty}
-                    title={profileDirty ? 'Undo unsaved changes to the student profile. Your call outcome and remarks are kept.' : 'No unsaved profile changes'}
-                  >
-                    Reset profile changes
-                  </SecondaryButton>
+                {/* ── Submit Disposition — anchored bottom of the workflow panel ── */}
+                <Box sx={{ flexShrink: 0, mt: 'auto', borderTop: 1, borderColor: 'divider', px: 2, py: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1, flexWrap: 'wrap', bgcolor: 'background.paper' }}>
                   <PrimaryButton
                     size="small"
                     startIcon={<CheckCircleIcon sx={{ fontSize: 13 }} />}
@@ -567,7 +558,7 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
               {/* ── Agent RIGHT — profile form (middle) + call script side panel ── */}
               <Box component="section" sx={{ bgcolor: 'background.paper', minWidth: 0, minHeight: 0, maxHeight: { xs: '55vh', md: 'none' }, display: 'flex', flexDirection: { xs: 'column', md: 'row' }, overflowY: { xs: 'auto', md: 'hidden' } }}>
                 {/* Header + contact pills (unchanged) and the editable tabbed form.
-                    This column scrolls as one, with the tab bar pinned. */}
+                    The form scrolls as one with the tab bar pinned; the footer below stays put. */}
                 <Box sx={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                   <StudentProfileForm
                     lead={lead}
@@ -581,14 +572,45 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
                     readOnly={isView}
                     compact
                     alwaysShowForm
+                    scriptToggle={showSnapshot ? { open: scriptPanel.open, onToggle: scriptPanel.toggle } : null}
                     onLeadUpdated={(freshLead) => {
                       if (freshLead) updateLead(freshLead);
                       onLeadSaved?.(freshLead);
                       refetchLifecycle();
                     }}
                   />
+                  {/* Profile footer: stays visible under the scrolling form. Save profile
+                      uses the same saveProfile as the supervisor view (PATCH /leads/:id).
+                      Reset only undoes unsaved profile edits; the call outcome and
+                      remarks are kept. */}
+                  {showSnapshot && (
+                    <Box sx={{ flexShrink: 0, borderTop: 1, borderColor: 'divider', px: 2, py: 1.5, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', bgcolor: 'background.paper' }}>
+                      <Typography sx={{ mr: 'auto', fontSize: 12, color: 'text.secondary' }}>
+                        {profileDirty ? 'Unsaved profile changes' : 'Profile saved'}
+                      </Typography>
+                      <SecondaryButton
+                        size="small"
+                        startIcon={<RestartAltIcon sx={{ fontSize: 13 }} />}
+                        onClick={discardProfile}
+                        disabled={profileSaving || !profileDirty}
+                        title={profileDirty ? 'Undo unsaved changes to the student profile. Your call outcome and remarks are kept.' : 'No unsaved profile changes'}
+                      >
+                        Reset profile changes
+                      </SecondaryButton>
+                      <PrimaryButton
+                        size="small"
+                        startIcon={<CheckCircleIcon sx={{ fontSize: 13 }} />}
+                        disabled={profileSaving || !profileDirty}
+                        loading={profileSaving}
+                        onClick={() => saveProfile()}
+                        sx={{ minWidth: 0 }}
+                      >
+                        {profileSaving ? 'Saving…' : 'Save profile'}
+                      </PrimaryButton>
+                    </Box>
+                  )}
                 </Box>
-                {showSnapshot && <CallScriptPanel lead={lead} />}
+                {showSnapshot && <CallScriptPanel lead={lead} open={scriptPanel.open} onClose={() => scriptPanel.setOpen(false)} />}
               </Box>
             </>
           ) : (
