@@ -3,14 +3,11 @@ import EventIcon from '@mui/icons-material/Event';
 import PersonIcon from '@mui/icons-material/Person';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import FlagIcon from '@mui/icons-material/Flag';
-import PauseCircleIcon from '@mui/icons-material/PauseCircle';
-import PlayCircleIcon from '@mui/icons-material/PlayCircle';
 import GlossyActionButton from '../ui/mui/GlossyActionButton.jsx';
 import StatusChip from '../ui/mui/StatusChip.jsx';
 import TagsBar from './TagsBar.jsx';
 import WhatsAppActionButton from './WhatsAppActionButton.jsx';
 import ReviveLeadButton from './ReviveLeadButton.jsx';
-import { formatDuration } from '../context/AgentContext.jsx';
 
 /* ==========================================================================
    LEAD STATUS STRIP — one compact horizontal activity bar for the call workspace.
@@ -83,17 +80,12 @@ export default function LeadStatusStrip({
   lead,
   interactions = [],
   onTagsChange,
-  onBreak,
-  breakElapsed = 0,      // ms on the current break (shown while on break)
-  breaking = false,
-  onBreakIn,
-  onBreakOut,
   onWhatsApp,
   onDropStatusChange,
   callControls = null,   // phone chip + Fetch/Start, after the Disposition chip
   endControls = null,    // timer + End Call, just before Break In (active call only)
 }) {
-  const hasActions = Boolean(onBreakIn || onBreakOut || onWhatsApp || endControls || callControls);
+  const hasActions = Boolean(onWhatsApp || endControls || callControls);
   if (!lead && !hasActions) return null;
 
   const assignedDate = lead ? fmtDate(lead.assignedAt) || fmtDate(lead.createdAt) : null;
@@ -186,7 +178,7 @@ export default function LeadStatusStrip({
             <>
               {callControls}
               {endControls}
-              {(onBreakIn || onBreakOut || onWhatsApp) && <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />}
+              {onWhatsApp && <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />}
             </>
           )}
           <>
@@ -196,32 +188,6 @@ export default function LeadStatusStrip({
                 size="small"
                 onRevived={(updated) => onDropStatusChange?.(updated || lead)}
                 title="Bring this lead back into the active queue"
-              />
-            )}
-            {onBreakIn && (
-              <GlossyActionButton
-                icon={<PauseCircleIcon sx={{ fontSize: 15 }} />}
-                label="Break In"
-                color="#D97706"
-                variant="outline"
-                radius="8px"
-                onClick={onBreakIn}
-                disabled={onBreak || breaking}
-                title="Go on break"
-              />
-            )}
-            {onBreakOut && (
-              <GlossyActionButton
-                icon={<PlayCircleIcon sx={{ fontSize: 15 }} />}
-                label={breaking && onBreak ? 'Ending…' : onBreak ? `Break Out · ${formatDuration(breakElapsed)}` : 'Break Out'}
-                color="#D97706"
-                variant="outline"
-                tone={onBreak ? 'amber' : 'neutral'}
-                radius="8px"
-                onClick={onBreakOut}
-                disabled={!onBreak || breaking}
-                loading={breaking && onBreak}
-                title="End break and resume work"
               />
             )}
             {lead && onWhatsApp && <WhatsAppActionButton onClick={onWhatsApp} variant="outline" radius="8px" />}

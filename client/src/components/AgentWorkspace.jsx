@@ -105,10 +105,6 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
 
     const {
       availability,
-      breaking,
-      breakElapsed,
-      openBreakModal,
-      endBreak,
       fetchCall,
       startCall,
       endCall,
@@ -329,11 +325,6 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
               updateLead(fresh);
               onLeadSaved?.(fresh);
             }}
-            onBreak={onBreak}
-            breakElapsed={breakElapsed}
-            breaking={breaking}
-            onBreakIn={openBreakModal}
-            onBreakOut={endBreak}
             callControls={callControls}
             endControls={endControls}
             onWhatsApp={openWhatsApp}

@@ -9,7 +9,10 @@ import NotificationsIcon from '@mui/icons-material/Notifications';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import SpeedIcon from '@mui/icons-material/Speed';
 import PhoneInTalkIcon from '@mui/icons-material/PhoneInTalk';
+import PauseCircleIcon from '@mui/icons-material/PauseCircle';
+import PlayCircleIcon from '@mui/icons-material/PlayCircle';
 import { useAuth, getRoleCode } from '../context/AuthContext.jsx';
+import { formatDuration } from '../context/AgentContext.jsx';
 import { fetchNotifications, fetchUnreadNotificationCount } from '../api/notifications.js';
 import { ALERTS_CHANGED_EVENT, isAgentAlert } from '../utils/alertTypes.js';
 import { checkLogout } from '../api/logoutGate.js';
@@ -30,7 +33,45 @@ const AGENT_NAV = [
   { id: 'alerts', label: 'Alerts', color: '#DC2626', icon: <NotificationsIcon sx={{ fontSize: 16 }} /> },
 ];
 
-export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinned, agentView, agentNavigate, agentWorkspaceLoading, onAgentRefresh }) {
+// Compact header button, same look as Refresh. `amber` is used only for the on-break state.
+function HeaderButton({ icon, children, onClick, disabled, amber = false, ariaLabel, title }) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      title={title}
+      sx={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 0.5,
+        height: 30,
+        boxSizing: 'border-box',
+        px: '10px',
+        borderRadius: '999px',
+        border: 1,
+        borderColor: amber ? 'warning.border' : 'divider',
+        fontFamily: 'inherit',
+        fontSize: 12,
+        fontWeight: 600,
+        whiteSpace: 'nowrap',
+        cursor: disabled ? 'default' : 'pointer',
+        color: amber ? 'warning.dark' : disabled ? 'text.disabled' : 'text.secondary',
+        bgcolor: amber ? 'warning.soft' : 'background.paper',
+        transition: 'color 150ms ease, border-color 150ms ease',
+        '&:hover:not(:disabled)': amber ? { borderColor: 'warning.main' } : { color: 'primary.main', borderColor: 'primary.main' },
+        '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+      }}
+    >
+      {icon}
+      {children}
+    </Box>
+  );
+}
+
+export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinned, agentView, agentNavigate, agentWorkspaceLoading, onAgentRefresh, agentBreak = null }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const theme = useTheme();
@@ -201,6 +242,35 @@ export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinne
         {/* ── Right: Live/Refresh (agent) + alerts bell (supervisor) + user profile menu.
              Refresh only refreshes the dashboard, so it only shows there (Alerts has its own). ── */}
         <Box sx={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 1.25, flexShrink: 0 }}>
+          {/* Break controls: every agent view. Same rules as before (Break In when not on
+              break, Break Out when on break); the BreakModal is rendered once in Layout. */}
+          {isAgent && agentBreak && (
+            <Box role="group" aria-label="Break" sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+              <HeaderButton
+                icon={<PauseCircleIcon sx={{ fontSize: 15 }} />}
+                onClick={agentBreak.onBreakIn}
+                disabled={agentBreak.onBreak || agentBreak.breaking}
+                ariaLabel="Break In: go on break"
+                title="Go on break"
+              >
+                Break In
+              </HeaderButton>
+              <HeaderButton
+                icon={<PlayCircleIcon sx={{ fontSize: 15 }} />}
+                onClick={agentBreak.onBreakOut}
+                disabled={!agentBreak.onBreak || agentBreak.breaking}
+                amber={agentBreak.onBreak}
+                ariaLabel={agentBreak.onBreak ? `Break Out: end ${agentBreak.type || 'break'}, ${formatDuration(agentBreak.elapsed)} so far` : 'Break Out: end break and resume work'}
+                title="End break and resume work"
+              >
+                {agentBreak.breaking && agentBreak.onBreak
+                  ? 'Ending…'
+                  : agentBreak.onBreak
+                    ? `Break Out · ${[agentBreak.type, formatDuration(agentBreak.elapsed)].filter(Boolean).join(' · ')}`
+                    : 'Break Out'}
+              </HeaderButton>
+            </Box>
+          )}
           {isAgent && (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
               <StatusChip status="Live" tone="success" dot pulse />

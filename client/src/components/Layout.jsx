@@ -234,7 +234,7 @@ export default function Layout() {
     const {
       callStatus, lead, fetchingLead, restoringCall, startCall, endCall, fetchCall,
       setOnDispositionSaved, activeCall, callRefs, phone, recovering,
-      availability, breaking, openBreakModal, endBreak, breakElapsed,
+      availability, breaking, openBreakModal, endBreak, breakElapsed, activeBreak,
     } = useAgent();
 
     // ── Derived call-control state (single source of truth) ──────
@@ -559,12 +559,19 @@ export default function Layout() {
           agentNavigate={id => id === 'workspace' ? openCaller() : navigate(id)}
           agentWorkspaceLoading={restoringCall || fetchingLead}
           onAgentRefresh={() => agentRefreshHandler?.()}
+          agentBreak={{
+            onBreak: availability === 'break',
+            breaking,
+            elapsed: breakElapsed,
+            type: activeBreak?.type || '',
+            onBreakIn: openBreakModal,
+            onBreakOut: endBreak,
+          }}
         />
-        {/* Break controls previously lived on the empty desk. Keep the same
-            controls reachable without requiring an empty caller page. */}
-        {!lead && !restoringCall && (!callActive || workspaceView) && <Box sx={{ px: '18px', pt: '10px' }}>
-          <LeadStatusStrip onBreak={availability === 'break'} breakElapsed={breakElapsed} breaking={breaking}
-            onBreakIn={openBreakModal} onBreakOut={endBreak} endControls={stripEndControls} />
+        {/* Recovered call with no student loaded: End Call + timer stay reachable here.
+            (Break In / Break Out live in the header.) */}
+        {!lead && !restoringCall && callActive && workspaceView && <Box sx={{ px: '18px', pt: '10px' }}>
+          <LeadStatusStrip endControls={stripEndControls} />
         </Box>}
         <Box component="main" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>
           {view === 'workspace' && !lead ? (
