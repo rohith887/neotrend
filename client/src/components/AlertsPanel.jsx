@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Box, Button, Chip, CircularProgress, Divider, Typography,
+  Box, Button, Chip, CircularProgress, Table, TableBody, TableCell, TableContainer, TableHead,
+  TablePagination, TableRow, Tooltip, Typography,
 } from '@mui/material';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { useToast } from '../context/ToastContext.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
+import StatusChip from '../ui/mui/StatusChip.jsx';
+import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
 import { useAgent } from '../context/AgentContext.jsx';
 import {
   fetchNotifications,
@@ -29,42 +33,6 @@ const COUNSELOR_ALERT_TYPES = new Set([
   'info',
 ]);
 
-/* ── Pane tab — same underline treatment used by list-page saved-view
-   tabs elsewhere in the app (CrmListShell), so this reads consistently. ── */
-const TabButton = ({ label, count, active, onClick }) => (
-  <Box
-    component="button"
-    type="button"
-    onClick={onClick}
-    sx={{
-      px: 1.5,
-      py: 0.875,
-      border: 'none',
-      borderRadius: 0,
-      bgcolor: 'transparent',
-      cursor: 'pointer',
-      fontFamily: 'inherit',
-      fontSize: 13,
-      fontWeight: active ? 700 : 500,
-      lineHeight: 1,
-      color: active ? 'primary.main' : 'text.secondary',
-      borderBottom: '2px solid',
-      borderBottomColor: active ? 'primary.main' : 'transparent',
-      mb: '-1px',
-      whiteSpace: 'nowrap',
-      transition: 'color 120ms ease, border-color 120ms ease',
-      '&:hover': { color: active ? 'primary.main' : 'text.primary' },
-    }}
-  >
-    {label}
-    {count != null && (
-      <Box component="span" sx={{ ml: 0.5, fontWeight: 500, color: 'text.disabled' }}>
-        ({count})
-      </Box>
-    )}
-  </Box>
-);
-
 const timeAgo = (iso) => {
   if (!iso) return '';
   const d = new Date(iso);
@@ -78,6 +46,75 @@ const timeAgo = (iso) => {
   return `${days} day${days === 1 ? '' : 's'} ago`;
 };
 
+const PAGE_SIZE = 20;
+
+const TYPE_LABEL = {
+  'supervisor-mention': 'Mention',
+  'task-assigned': 'Task',
+  'task-reassigned': 'Task',
+  'task-overdue': 'Task',
+  'task-sla-breach': 'Task',
+  'drop-request': 'Drop request',
+  'logout-blocked': 'Logout',
+  'logout-overridden': 'Logout',
+  'break-exceeded': 'Break',
+  'contact-viewed': 'Contact view',
+  info: 'Info',
+};
+const TYPE_TONE = {
+  'supervisor-mention': 'primary',
+  'task-assigned': 'info', 'task-reassigned': 'info', 'task-overdue': 'warning', 'task-sla-breach': 'danger',
+  'drop-request': 'warning', 'logout-blocked': 'warning', 'logout-overridden': 'neutral',
+  'break-exceeded': 'warning', 'contact-viewed': 'neutral', info: 'neutral',
+};
+const typeLabel = (t) => TYPE_LABEL[t] || String(t || 'Alert').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
+const fmtExact = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+
+// The comment text after the @mention of the signed-in user ("@Vinay please call…" → "please call…").
+const stripMention = (body, user) => {
+  const text = String(body || '').trim();
+  const names = [
+    [user?.firstName, user?.lastName].filter(Boolean).join(' '),
+    user?.name,
+    user?.firstName,
+  ].filter(Boolean);
+  for (const nm of names) {
+    const lower = text.toLowerCase();
+    const tag = `@${String(nm).toLowerCase()}`;
+    if (lower.startsWith(tag)) return text.slice(tag.length).replace(/^[\s:,\-–—]+/, '') || text;
+  }
+  return text;
+};
+
+// Same tab look as the dashboard queue tabs (Callbacks / RNRs / Not Reachable).
+function QueueTab({ label, count, active, onClick }) {
+  const color = '#0f766e';
+  return (
+    <Box
+      role="tab"
+      aria-selected={active}
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } }}
+      sx={{
+        display: 'flex', alignItems: 'center', gap: 0.625, cursor: 'pointer',
+        px: 1.25, py: 0.875, borderRadius: '8px 8px 0 0',
+        borderBottom: '2px solid', borderBottomColor: active ? color : 'transparent',
+        bgcolor: active ? 'action.hover' : 'transparent',
+        '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
+      }}
+    >
+      <Typography component="span" sx={{ fontSize: 13.5, fontWeight: 700, color: active ? 'text.primary' : 'text.secondary' }}>{label}</Typography>
+      <Chip size="small" label={count} sx={{ height: 17, minWidth: 22, borderRadius: '8px', fontSize: 10, fontWeight: 700, bgcolor: 'primary.soft', color }} />
+    </Box>
+  );
+}
+
 export default function AlertsPanel({ onGoToWorkspace, onOpenLead, alertTypes = null, canOverrideLogout = false, canApproveDrop = false }) {
   const [pane, setPane] = useState('all');
   const [items, setItems] = useState(null);
@@ -86,7 +123,10 @@ export default function AlertsPanel({ onGoToWorkspace, onOpenLead, alertTypes = 
   const [overridingId, setOverridingId] = useState(null);
   const [decidingDropId, setDecidingDropId] = useState(null);
   const { push } = useToast();
+  const { user } = useAuth();
   const { fetchCall, fetchingLead } = useAgent();
+  const [page, setPage] = useState(0);
+  useEffect(() => { setPage(0); }, [pane]);
 
   const load = useCallback(async () => {
     setError(null);
@@ -193,46 +233,10 @@ export default function AlertsPanel({ onGoToWorkspace, onOpenLead, alertTypes = 
   const unread = unreadItems.length;
   const paneItems = pane === 'unread' ? unreadItems : pane === 'read' ? readItems : visibleItems;
 
-  // One alert card — shared by both the Unread and Read sections below so
-  // neither ever drifts out of sync with the other.
-  const renderCard = (n) => (
-    <Box
-      key={n.id}
-      onClick={() => handleOpen(n)}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleOpen(n); } }}
-      sx={{
-        border: 1,
-        borderColor: 'divider',
-        borderRadius: 1.5,
-        px: 1.5,
-        py: 0.75,
-        cursor: 'pointer',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 0.25,
-        bgcolor: n.read ? 'background.paper' : 'primary.soft',
-        '&:hover': { boxShadow: 1 },
-      }}
-    >
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-        {!n.read && <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: 'error.main', flexShrink: 0 }} />}
-        <Typography sx={{ fontSize: 13, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          <Box component="span" sx={{ fontWeight: 700, color: 'text.primary' }}>{n.title}</Box>
-          {n.body && (
-            <Box component="span" sx={{ color: 'text.secondary' }}> — {n.body}</Box>
-          )}
-        </Typography>
-        <Typography sx={{ fontSize: 11, color: 'text.disabled', flexShrink: 0, ml: 1 }}>{timeAgo(n.createdAt)}</Typography>
-      </Box>
-      {(n.leadStudent || n.leadRef || n.senderName) && (
-        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, fontSize: 11.5, color: 'text.secondary' }}>
-          {n.leadStudent && <Box component="span">Student: {n.leadStudent}</Box>}
-          {n.leadRef && <Box component="span">{n.leadStudent ? ' · ' : ''}Lead: {n.leadRef}</Box>}
-          {n.senderName && <Box component="span">{(n.leadStudent || n.leadRef) ? ' · ' : ''}From: {n.senderName}</Box>}
-        </Box>
-      )}
+  // Decision / override actions for the alert types that carry them (drop-request, logout-blocked).
+  // Agents only receive mentions today; the controls are kept so those types still work if shown here.
+  const renderActions = (n) => (
+    <>
       {n.type === 'drop-request' && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25, flexWrap: 'wrap' }}>
           <Chip
@@ -314,8 +318,74 @@ export default function AlertsPanel({ onGoToWorkspace, onOpenLead, alertTypes = 
           ) : null}
         </Box>
       )}
-    </Box>
+    </>
   );
+  const hasActions = (n) => n.type === 'drop-request' || n.type === 'logout-blocked';
+
+  const sortedPane = [...paneItems].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  const pageRows = sortedPane.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
+
+  const renderRow = (n) => {
+    const message = n.type === 'supervisor-mention' ? stripMention(n.body, user) : (n.body || n.title || '');
+    const student = n.leadStudent || '';
+    const exact = fmtExact(n.createdAt);
+    const weight = n.read ? 400 : 600;
+    return (
+      <TableRow
+        key={n.id}
+        hover
+        tabIndex={0}
+        onClick={() => handleOpen(n)}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleOpen(n); } }}
+        title="Click to open this lead"
+        sx={{
+          cursor: 'pointer',
+          '&:last-child td': { border: 0 },
+          '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
+        }}
+      >
+        <TableCell sx={{ py: 0.625, px: 1, width: 44 }}>
+          <Box
+            component="span"
+            role="img"
+            aria-label={n.read ? 'Read' : 'Unread'}
+            sx={{ display: 'block', width: 8, height: 8, borderRadius: '50%', mx: 'auto', bgcolor: n.read ? 'transparent' : 'primary.main' }}
+          />
+        </TableCell>
+        <TableCell sx={{ py: 0.625, px: 1, whiteSpace: 'nowrap', maxWidth: 160 }}>
+          <Typography component="span" title={n.senderName || ''} sx={{ display: 'block', fontSize: 13.5, fontWeight: weight, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {n.senderName || '—'}
+          </Typography>
+        </TableCell>
+        <TableCell sx={{ py: 0.625, px: 1, whiteSpace: 'nowrap' }}>
+          <StatusChip status={typeLabel(n.type)} tone={TYPE_TONE[n.type] || 'neutral'} dot={false} sx={{ height: 20, fontSize: 11, fontWeight: 700, borderRadius: '8px' }} />
+        </TableCell>
+        <TableCell sx={{ py: 0.625, px: 1, width: '40%', maxWidth: 0 }}>
+          <Tooltip title={n.body || n.title || ''} placement="top-start" enterDelay={400}>
+            <Typography component="span" sx={{ display: 'block', fontSize: 13.5, fontWeight: weight, color: n.read ? 'text.secondary' : 'text.primary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {message || '—'}
+            </Typography>
+          </Tooltip>
+          {hasActions(n) && <Box onClick={(e) => e.stopPropagation()} sx={{ mt: 0.5 }}>{renderActions(n)}</Box>}
+        </TableCell>
+        <TableCell sx={{ py: 0.625, px: 1, maxWidth: 200 }}>
+          <Typography component="span" title={student} sx={{ display: 'block', fontSize: 13.5, fontWeight: weight, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {student || '—'}
+          </Typography>
+        </TableCell>
+        <TableCell sx={{ py: 0.625, px: 1, whiteSpace: 'nowrap' }}>
+          <Typography component="span" sx={{ fontSize: 12, color: 'text.disabled', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', letterSpacing: '0.02em' }}>
+            {n.leadRef || '—'}
+          </Typography>
+        </TableCell>
+        <TableCell sx={{ py: 0.625, px: 1, whiteSpace: 'nowrap' }}>
+          <Tooltip title={exact} placement="top" enterDelay={300}>
+            <Typography component="span" sx={{ fontSize: 13, fontWeight: weight, color: 'text.secondary' }}>{timeAgo(n.createdAt)}</Typography>
+          </Tooltip>
+        </TableCell>
+      </TableRow>
+    );
+  };
 
   return (
     <Box sx={{ p: '12px 18px 24px', display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto' }}>
@@ -324,20 +394,12 @@ export default function AlertsPanel({ onGoToWorkspace, onOpenLead, alertTypes = 
         <Typography variant="subtitle1" sx={{ fontSize: 15, fontWeight: 700 }}>Alerts</Typography>
         {unread > 0 && <Chip size="small" color="primary" label={`${unread} unread`} sx={{ height: 20, fontSize: 11 }} />}
         <Box sx={{ flex: 1 }} />
-        <Button size="small" startIcon={<RefreshIcon sx={{ fontSize: 14 }} />} onClick={load} sx={{ textTransform: 'none', fontSize: 12 }}>
+        <SecondaryButton size="small" startIcon={<RefreshIcon sx={{ fontSize: 14 }} />} onClick={load}>
           Refresh
-        </Button>
-        {unread > 0 && (
-          <Button size="small" onClick={handleMarkAll} sx={{ textTransform: 'none', fontSize: 12 }}>
-            Mark all read
-          </Button>
-        )}
-      </Box>
-
-      <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 0, borderBottom: 1, borderColor: 'divider', mb: 1.5, flexShrink: 0 }}>
-        <TabButton label="All" count={visibleItems.length} active={pane === 'all'} onClick={() => setPane('all')} />
-        <TabButton label="Unread" count={unreadItems.length} active={pane === 'unread'} onClick={() => setPane('unread')} />
-        <TabButton label="Read" count={readItems.length} active={pane === 'read'} onClick={() => setPane('read')} />
+        </SecondaryButton>
+        <SecondaryButton size="small" onClick={handleMarkAll} disabled={unread === 0} title={unread === 0 ? 'No unread alerts' : 'Mark every alert as read'}>
+          Mark all read
+        </SecondaryButton>
       </Box>
 
       {error && (
@@ -346,37 +408,64 @@ export default function AlertsPanel({ onGoToWorkspace, onOpenLead, alertTypes = 
         </Box>
       )}
 
-      {items === null ? (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 3 }}>
-          <CircularProgress size={16} />
-          <Typography sx={{ fontSize: 12.5, color: 'text.disabled' }}>Loading alerts…</Typography>
+      <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0, border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper', overflow: 'hidden' }}>
+        <Box sx={{ px: 1, pt: 1, borderBottom: '1px solid', borderColor: 'divider', flexShrink: 0 }}>
+          <Box role="tablist" aria-label="Alert filters" sx={{ display: 'flex', alignItems: 'flex-end', gap: 0.5 }}>
+            <QueueTab label="All" count={visibleItems.length} active={pane === 'all'} onClick={() => setPane('all')} />
+            <QueueTab label="Unread" count={unreadItems.length} active={pane === 'unread'} onClick={() => setPane('unread')} />
+            <QueueTab label="Read" count={readItems.length} active={pane === 'read'} onClick={() => setPane('read')} />
+          </Box>
         </Box>
-      ) : visibleItems.length === 0 ? (
-        <Box sx={{ py: 5, textAlign: 'center' }}>
-          <NotificationsNoneIcon sx={{ fontSize: 34, color: 'text.disabled', mb: 1 }} />
-          <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>No alerts yet.</Typography>
-          <Typography sx={{ fontSize: 12, color: 'text.disabled' }}>Alerts that need your attention will appear here.</Typography>
-        </Box>
-      ) : paneItems.length === 0 ? (
-        <Box sx={{ py: 5, textAlign: 'center' }}>
-          <NotificationsNoneIcon sx={{ fontSize: 34, color: 'text.disabled', mb: 1 }} />
-          <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
-            {pane === 'unread' ? 'No unread alerts.' : 'No read alerts yet.'}
-          </Typography>
-        </Box>
-      ) : (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.625 }}>
-          {paneItems.map(renderCard)}
-        </Box>
-      )}
+
+        {items === null ? (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 3 }}>
+            <CircularProgress size={16} />
+            <Typography sx={{ fontSize: 12.5, color: 'text.disabled' }}>Loading alerts…</Typography>
+          </Box>
+        ) : paneItems.length === 0 ? (
+          <Box sx={{ py: 5, textAlign: 'center' }}>
+            <NotificationsNoneIcon sx={{ fontSize: 34, color: 'text.disabled', mb: 1 }} />
+            <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>No alerts here</Typography>
+            <Typography sx={{ fontSize: 12, color: 'text.disabled' }}>Click a row to open its lead.</Typography>
+          </Box>
+        ) : (
+          <>
+            <TableContainer sx={{ overflowX: 'auto', scrollbarWidth: 'thin' }}>
+              <Table stickyHeader aria-label="Alerts">
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1, width: 44 }}>Status</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>From</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Type</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Message</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Student</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Lead ID</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap', py: 0.5, px: 1 }}>Time</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>{pageRows.map(renderRow)}</TableBody>
+              </Table>
+            </TableContainer>
+            {sortedPane.length > PAGE_SIZE && (
+              <TablePagination
+                component="div"
+                count={sortedPane.length}
+                page={page}
+                onPageChange={(_, next) => setPage(next)}
+                rowsPerPage={PAGE_SIZE}
+                rowsPerPageOptions={[]}
+              />
+            )}
+          </>
+        )}
+      </Box>
+
       {fetchingLead && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1, flexShrink: 0 }}>
           <CircularProgress size={14} />
           <Typography sx={{ fontSize: 12, color: 'text.disabled' }}>Opening lead…</Typography>
         </Box>
       )}
-      <Divider sx={{ my: 1.5 }} />
-      <Typography sx={{ fontSize: 11, color: 'text.disabled' }}>Alerts persist after refresh and logout. Click an alert to open its lead.</Typography>
     </Box>
   );
 }
