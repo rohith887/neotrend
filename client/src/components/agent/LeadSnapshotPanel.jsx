@@ -1,49 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Box, Button, Chip, CircularProgress, Collapse, IconButton, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Collapse, IconButton, Typography } from '@mui/material';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import CheckIcon from '@mui/icons-material/Check';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import PersonIcon from '@mui/icons-material/Person';
 import { fetchCallAssistContext } from '../../api/leads.js';
-import StatusChip from '../../ui/mui/StatusChip.jsx';
-import { dispositionNameOf } from '../../utils/rnrRuns.js';
 
 /* ==========================================================================
-   LEAD SNAPSHOT PANEL: Agent Call Workspace, right column, under the
+   CALL SCRIPT PANEL: Agent Call Workspace, right column, under the
    student header (whose contact pills stay exactly as they are) and above
-   the editable profile form. Two collapsible sections: snapshot, call script.
+   the editable profile form. One collapsible section: the call script.
 
-   Shown as soon as a lead is loaded, so the agent sees who they are calling
-   before choosing an outcome:
-     1. Profile: reference, source, status, disposition, tags, intake,
-        preferences and academics, read from the lead already loaded.
-     2. Call script: the Call Assist opening script, focus points and next
-        question. Loaded only when the agent asks for it, because the
-        endpoint records a "Call assist opened" audit event.
-
-   Never shows contact details (email/mobile/reference mobile): those stay
-   behind the header's reveal pills. Read-only; no API changes.
+   Shown as soon as a lead is loaded. The script (opening line, talking
+   points, next question) loads only when the agent asks for it, because the
+   endpoint records a "Call assist opened" audit event. Shows no contact
+   details. Read-only; no API changes.
    ========================================================================== */
-
-const isBlank = (v) => v == null || String(v).trim() === '';
-
-// "in-progress" → "In progress"
-const humanize = (v) => {
-  const t = String(v || '').replace(/[-_]+/g, ' ').trim().toLowerCase();
-  return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
-};
-
-const refName = (v, ...keys) => {
-  if (!v || typeof v !== 'object') return '';
-  for (const k of keys) if (!isBlank(v[k])) return String(v[k]);
-  return '';
-};
-
-const orderedNames = (slots, key, ...nameKeys) => [...(slots || [])]
-  .sort((a, b) => (a?.order ?? 99) - (b?.order ?? 99))
-  .map((slot) => refName(slot?.[key], ...nameKeys))
-  .filter(Boolean);
 
 /* ── Small building blocks ─────────────────────────────────────────────── */
 
@@ -66,20 +38,6 @@ function Section({ icon, title, defaultOpen = true, children }) {
         <ExpandMoreIcon sx={{ ml: 'auto', fontSize: 18, color: 'text.disabled', transform: open ? 'none' : 'rotate(-90deg)', transition: 'transform 120ms ease' }} />
       </Box>
       <Collapse in={open} unmountOnExit={false}>{children}</Collapse>
-    </Box>
-  );
-}
-
-function Field({ label, children, value }) {
-  const empty = children == null && isBlank(value);
-  return (
-    <Box sx={{ minWidth: 0 }}>
-      <Typography sx={{ fontSize: 12, color: 'text.disabled', mb: 0.25 }}>{label}</Typography>
-      {children ?? (
-        <Typography sx={{ fontSize: 13, fontWeight: empty ? 400 : 600, color: empty ? 'text.disabled' : 'text.primary', wordBreak: 'break-word' }}>
-          {empty ? 'Not set' : value}
-        </Typography>
-      )}
     </Box>
   );
 }
@@ -178,52 +136,12 @@ function CallScript({ leadId }) {
 
 export default function LeadSnapshotPanel({ lead }) {
   if (!lead) return null;
-
-  // Current disposition: populated ref on the lead.
-  const disposition = refName(lead.currentDisposition, 'name', 'label') || dispositionNameOf({ dispositionName: lead.dispositionName });
-  const countries = orderedNames(lead.preferredCountries, 'country', 'name', 'code');
-  if (!countries.length && refName(lead.countryPreferred, 'name', 'code')) countries.push(refName(lead.countryPreferred, 'name', 'code'));
-  const universities = orderedNames(lead.preferredUniversities, 'university', 'institutionName', 'name');
-  const tags = (lead.tags || []).filter((t) => t?.label);
-  const status = humanize(lead.status);
-
   return (
     <Box
       component="section"
-      aria-label="Lead snapshot"
-      sx={{ flexShrink: 0, borderTop: 1, borderColor: 'divider', px: 1.5, py: 1.25, display: 'flex', flexDirection: 'column', gap: 1.5 }}
+      aria-label="Call script"
+      sx={{ flexShrink: 0, borderTop: 1, borderColor: 'divider', px: 1.5, py: 1.25 }}
     >
-      <Section icon={<PersonIcon sx={{ fontSize: 15 }} />} title="Lead snapshot">
-        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 1.5 }}>
-          <Field label="Reference ID" value={lead.referenceId ? `#${lead.referenceId}` : ''} />
-          <Field label="Source" value={refName(lead.source, 'name') || (typeof lead.source === 'string' && !/^[a-f\d]{24}$/i.test(lead.source) ? lead.source : '')} />
-          <Field label="Status">
-            {status ? <StatusChip status={status} dot={false} sx={{ height: 22, fontSize: 12 }} /> : undefined}
-          </Field>
-          <Field label="Current disposition">
-            {disposition ? <StatusChip status={disposition} tone="neutral" dot={false} sx={{ height: 22, fontSize: 12 }} /> : undefined}
-          </Field>
-          <Field label="Intake" value={lead.intake} />
-          <Field label="Preferred countries" value={countries.join(', ')} />
-          <Field label="Preferred universities" value={universities.join(', ')} />
-          <Field label="Highest education" value={lead.highestEducation} />
-          <Field label="College" value={lead.collegeName} />
-          <Field label="Passing year" value={lead.passingYear} />
-          <Field label="Work experience" value={lead.workExperience} />
-          <Field label="GPA" value={lead.gpa} />
-          <Field label="Tags">
-            {tags.length ? (
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-                {tags.map((t) => (
-                  <Chip key={t._id || t.label} label={t.label} size="small"
-                    sx={{ height: 22, fontSize: 12, fontWeight: 600, color: t.color || 'text.secondary', border: 1, borderColor: t.color || 'divider', bgcolor: 'background.paper' }} />
-                ))}
-              </Box>
-            ) : undefined}
-          </Field>
-        </Box>
-      </Section>
-
       <Section icon={<AutoAwesomeIcon sx={{ fontSize: 15 }} />} title="Call script">
         <CallScript leadId={lead._id} />
       </Section>
