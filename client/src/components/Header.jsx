@@ -10,7 +10,8 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import SpeedIcon from '@mui/icons-material/Speed';
 import PhoneInTalkIcon from '@mui/icons-material/PhoneInTalk';
 import { useAuth, getRoleCode } from '../context/AuthContext.jsx';
-import { fetchUnreadNotificationCount } from '../api/notifications.js';
+import { fetchNotifications, fetchUnreadNotificationCount } from '../api/notifications.js';
+import { ALERTS_CHANGED_EVENT, isAgentAlert } from '../utils/alertTypes.js';
 import { checkLogout } from '../api/logoutGate.js';
 import StatusChip from '../ui/mui/StatusChip.jsx';
 import logo from '../assets/tasa-logo.png';
@@ -54,14 +55,21 @@ export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinne
   useEffect(() => {
     if (!isSupervisor && !isAgent && !isCounselor) return undefined;
     let cancelled = false;
+    // The Agent Alerts page only shows some notification types, so the Agent
+    // badge counts unread rows of those types rather than every unread row
+    // (see utils/alertTypes.js). Supervisor and Counselor keep the count endpoint.
+    const countUnread = isAgent
+      ? () => fetchNotifications({ unread: 'true', limit: 500 }).then((rows) => rows.filter(isAgentAlert).length)
+      : fetchUnreadNotificationCount;
     const reload = () => {
-      fetchUnreadNotificationCount()
+      countUnread()
         .then((n) => { if (!cancelled) setUnreadAlerts(n); })
         .catch(() => { /* the Alerts page is still reachable */ });
     };
     reload();
     const id = window.setInterval(reload, 30000);
-    return () => { cancelled = true; window.clearInterval(id); };
+    window.addEventListener(ALERTS_CHANGED_EVENT, reload);
+    return () => { cancelled = true; window.clearInterval(id); window.removeEventListener(ALERTS_CHANGED_EVENT, reload); };
   }, [isSupervisor, isAgent, isCounselor]);
 
   const handleLogout = async () => {

@@ -13,6 +13,7 @@ import {
   markAllNotificationsRead,
 } from '../api/notifications.js';
 import { approveLogoutOverride } from '../api/logoutGate.js';
+import { isAgentAlert, notifyAlertsChanged } from '../utils/alertTypes.js';
 import { approveDropRequest, denyDropRequest } from '../api/notifications.js';
 
 // Alert types relevant to each role. The Agent keeps the existing
@@ -104,6 +105,7 @@ export default function AlertsPanel({ onGoToWorkspace, onOpenLead, alertTypes = 
     // Mark read (best effort) first so the unread state is updated immediately.
     try { await markNotificationRead(n.id); } catch (_) { /* noop */ }
     setItems((prev) => (prev || []).map((x) => (x.id === n.id ? { ...x, read: true, readAt: new Date().toISOString() } : x)));
+    notifyAlertsChanged();
 
     if (n.lead) {
       // Counselor passes its own loader (loadStudent), which switches the
@@ -125,6 +127,7 @@ export default function AlertsPanel({ onGoToWorkspace, onOpenLead, alertTypes = 
     try {
       await markAllNotificationsRead();
       setItems((prev) => (prev || []).map((x) => ({ ...x, read: true, readAt: new Date().toISOString() })));
+      notifyAlertsChanged();
     } catch (_) { /* noop */ }
   };
 
@@ -179,15 +182,15 @@ export default function AlertsPanel({ onGoToWorkspace, onOpenLead, alertTypes = 
     }
   };
 
-  const unread = (items || []).filter((n) => !n.read).length;
-
   // Filter to the alert types relevant for this role. Default (Agent) keeps
   // the existing supervisor-mention behavior; the Counselor passes its own set.
   const typeSet = alertTypes ? new Set(alertTypes) : null;
   const visibleItems = (items || [])
-    .filter((n) => (typeSet ? typeSet.has(n.type) : n.type === 'supervisor-mention'));
+    .filter((n) => (typeSet ? typeSet.has(n.type) : isAgentAlert(n)));
   const unreadItems = visibleItems.filter((n) => !n.read);
   const readItems = visibleItems.filter((n) => n.read);
+  // Count only alerts this page shows, so the heading matches the list and the header badge.
+  const unread = unreadItems.length;
   const paneItems = pane === 'unread' ? unreadItems : pane === 'read' ? readItems : visibleItems;
 
   // One alert card — shared by both the Unread and Read sections below so
