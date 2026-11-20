@@ -260,10 +260,8 @@ export default function StudentProfileForm({
   compact = false,
   hideHeader = false,
   // Agent Call Workspace: show the tabbed form as soon as a lead is loaded and
-  // let the whole column scroll, with `beforePanel` (snapshot, script) between
-  // the header and the form. Off by default: other desks are unchanged.
+  // let the whole column scroll. Off by default: other desks are unchanged.
   alwaysShowForm = false,
-  beforePanel = null,
   onLeadUpdated,
 }) {
   const { countries, universities, loadingCountries, loadingUniversities } = useLookups('');
@@ -892,13 +890,12 @@ export default function StudentProfileForm({
     >
 
       {!hideHeader && renderStudentHeader()}
-      {scrollAll && beforePanel}
 
       {(panelVisible && form && lead) && (
         <>
           {/* ── Tab bar — compact rounded "cute" pills, directly under the header.
                  Single non-wrapping row (horizontal scroll if it overflows) ── */}
-          <Box sx={{ flexShrink: 0, borderBottom: 1, borderColor: 'divider', bgcolor: 'grey.50', display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 0.75, px: 1.5, py: 0.75, overflowX: 'auto', overflowY: 'hidden', ...(scrollAll ? { position: 'sticky', top: 0, zIndex: 2 } : {}), msOverflowStyle: 'none', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
+          <Box sx={{ flexShrink: 0, borderBottom: 1, borderColor: 'divider', bgcolor: 'grey.50', display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 0.75, px: 1.5, py: 0.75, overflowX: 'auto', overflowY: 'hidden', ...(scrollAll ? { position: 'sticky', top: 0, zIndex: 2, flexWrap: 'wrap', overflowX: 'visible' } : {}), msOverflowStyle: 'none', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
             {tabs.map((t) => {
               const active = activeTab === t.id;
               return (

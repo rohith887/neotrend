@@ -30,7 +30,7 @@ import StudentProfileForm from './StudentProfileForm.jsx';
 import LeadStatusStrip from './LeadStatusStrip.jsx';
 import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
   import DispositionPanel from './DispositionPanel.jsx';
-  import LeadSnapshotPanel from './agent/LeadSnapshotPanel.jsx';
+  import CallScriptPanel from './agent/CallScriptPanel.jsx';
   import SupervisorDispositionPanel from './supervisor/SupervisorDispositionPanel.jsx';
   import StatusChip from '../ui/mui/StatusChip.jsx';
   import WhatsAppActionButton from './WhatsAppActionButton.jsx';
@@ -100,7 +100,7 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
     uses MUI.
     ========================================================================== */
 
-  export default function AgentWorkspace({ student, role = 'agent', onBack, mode = 'work', onLeadSaved, assistNoteOpen, onViewAssist, onDismissAssist }) {
+  export default function AgentWorkspace({ student, role = 'agent', onBack, mode = 'work', onLeadSaved, assistNoteOpen, onViewAssist, onDismissAssist, callControls, endControls }) {
     const ctx = useAgent();
 
     const {
@@ -331,6 +331,8 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
             breaking={breaking}
             onBreakIn={openBreakModal}
             onBreakOut={endBreak}
+            callControls={callControls}
+            endControls={endControls}
             onWhatsApp={openWhatsApp}
             onDropStatusChange={(fresh) => {
               updateLead(fresh);
@@ -562,29 +564,31 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
                 </Box>
               </Box>
 
-              {/* ── Agent RIGHT — Student Information (~65%) ────── */}
-              <Box component="section" sx={{ bgcolor: 'background.paper', minWidth: 0, minHeight: 0, maxHeight: { xs: '55vh', md: 'none' }, display: 'flex', flexDirection: 'column', overflowY: { xs: 'auto', md: 'hidden' } }}>
-                {/* One scrolling column: header + contact pills (unchanged), lead
-                    snapshot, call script, then the editable tabbed profile form. */}
-                <StudentProfileForm
-                  lead={lead}
-                  interactions={interactions}
-                  form={profileForm}
-                  setForm={setProfileForm}
-                  saving={profileSaving}
-                  selectedDisposition={selectedDisposition}
-                  onSubmitDisposition={() => dispoFormRef.current?.submit()}
-                  dispoState={dispoState}
-                  readOnly={isView}
-                  compact
-                  alwaysShowForm
-                  beforePanel={showSnapshot ? <LeadSnapshotPanel lead={lead} /> : null}
-                  onLeadUpdated={(freshLead) => {
-                    if (freshLead) updateLead(freshLead);
-                    onLeadSaved?.(freshLead);
-                    refetchLifecycle();
-                  }}
-                />
+              {/* ── Agent RIGHT — profile form (middle) + call script side panel ── */}
+              <Box component="section" sx={{ bgcolor: 'background.paper', minWidth: 0, minHeight: 0, maxHeight: { xs: '55vh', md: 'none' }, display: 'flex', flexDirection: { xs: 'column', md: 'row' }, overflowY: { xs: 'auto', md: 'hidden' } }}>
+                {/* Header + contact pills (unchanged) and the editable tabbed form.
+                    This column scrolls as one, with the tab bar pinned. */}
+                <Box sx={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                  <StudentProfileForm
+                    lead={lead}
+                    interactions={interactions}
+                    form={profileForm}
+                    setForm={setProfileForm}
+                    saving={profileSaving}
+                    selectedDisposition={selectedDisposition}
+                    onSubmitDisposition={() => dispoFormRef.current?.submit()}
+                    dispoState={dispoState}
+                    readOnly={isView}
+                    compact
+                    alwaysShowForm
+                    onLeadUpdated={(freshLead) => {
+                      if (freshLead) updateLead(freshLead);
+                      onLeadSaved?.(freshLead);
+                      refetchLifecycle();
+                    }}
+                  />
+                </Box>
+                {showSnapshot && <CallScriptPanel lead={lead} />}
               </Box>
             </>
           ) : (

@@ -394,25 +394,12 @@ export default function Layout() {
       return () => window.clearInterval(id);
     }, [callStatus, activeCall]);
 
-    return (
-      <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column', bgcolor: 'background.default', overflow: 'hidden' }}>
-        <Header
-          onToggleCollapse={null}
-          agentView={view}
-          agentNavigate={id => id === 'workspace' ? openCaller() : navigate(id)}
-          agentWorkspaceLoading={restoringCall || fetchingLead}
-          onAgentRefresh={() => agentRefreshHandler?.()}
-        />
-        {/* ── Call controls — workspace view only (Dashboard/Call Workspace/
-           Alerts nav + Live/Refresh now live in the shared Header) ── */}
-        {view === 'workspace' && (lead || callActive) && (
-          <Box
-            component="nav"
-            aria-label="Call controls"
-            sx={{ flexShrink: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, px: '18px', pt: '10px', pb: { xs: '10px', md: 0 } }}
-          >
-            <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
-              {phone.enabled && (
+    // ── Call controls shown in the status strip (LeadStatusStrip) ──────────
+    // Same call-state rules as Batch 2b, only the location moved:
+    //   left of Break In:  phone chip + (Fetch Call / Start Call / fetching)
+    //   just before Break In while a call is active: timer + End Call
+    //   dialing / connected / ending → only End Call + timer (no Fetch/Start)
+    const phoneChipNode = phone.enabled ? (
                 <Box
                   component="span"
                   role="button"
@@ -431,7 +418,7 @@ export default function Layout() {
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 0.5,
-                    maxWidth: 360,
+                    maxWidth: 200,
                     minWidth: 0,
                     fontSize: 12,
                     fontWeight: 700,
@@ -467,32 +454,9 @@ export default function Layout() {
                     'Phone offline'
                   )}
                 </Box>
-              )}
-              {/* Buttons by call state (CALL_STATUS values, no new states).
-                  Only the actions that apply now are shown; each keeps its
-                  existing enable/disable rule (canFetchCall / canStartCall /
-                  canEndCall above):
-                    dialing / connected / ending → timer + End Call only
-                    fetching                     → Fetch Call, disabled, spinner
-                    lead, idle or ended (wrap-up) → Start Call (primary) + Fetch Call (secondary)
-                    no lead                      → Fetch Call only */}
-              {callActive ? (
-                <>
-                  <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, fontSize: 12, fontWeight: 700, color: 'text.primary', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                    <TimerIcon sx={{ fontSize: 13, color: 'text.disabled' }} />
-                    {formatDuration(callElapsedMs)}
-                  </Box>
-                  <GlossyActionButton
-                    icon={<CallEndIcon sx={{ fontSize: 15 }} />}
-                    label="End Call"
-                    color="#B91C1C"
-                    onClick={endCall}
-                    disabled={!callActive || !endCall || !canEndCall}
-                    loading={callEnding}
-                    title="End the current call"
-                  />
-                </>
-              ) : fetchingLead || callStatus === CALL_STATUS.FETCHING ? (
+              ) : null;
+
+    const fetchStartNode = callActive ? null : fetchingLead || callStatus === CALL_STATUS.FETCHING ? (
                 <GlossyActionButton
                   icon={<CallReceivedIcon sx={{ fontSize: 15 }} />}
                   label="Fetching…"
@@ -505,7 +469,7 @@ export default function Layout() {
                 <>
                   {callStatus === CALL_STATUS.ENDED && (
                     <StatusChip
-                      status="Wrap-up: submit the call outcome"
+                      status="Wrap-up"
                       tone="warning"
                       dot={false}
                       title="Call ended. Choose the call outcome and submit it."
@@ -547,25 +511,52 @@ export default function Layout() {
                   disabled={!canFetchCall}
                   title="Fetch the next lead to call"
                 />
-              )}
+              );
 
-              {callActive && !callAssistOpen && (
-                <GlossyActionButton
-                  icon={<AutoAwesomeIcon sx={{ fontSize: 15 }} />}
-                  label="Call Assist"
-                  color="#7C3AED"
-                  onClick={() => setCallAssistOpen(true)}
-                  title="Reopen Call Assist for this call"
-                />
-              )}
-            </Box>
-          </Box>
+    const endControlsNode = callActive ? (
+      <>
+        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, fontSize: 12, fontWeight: 700, color: 'text.primary', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+          <TimerIcon sx={{ fontSize: 13, color: 'text.disabled' }} />
+          {formatDuration(callElapsedMs)}
+        </Box>
+        <GlossyActionButton
+          icon={<CallEndIcon sx={{ fontSize: 15 }} />}
+          label="End Call"
+          color="#B91C1C"
+          onClick={endCall}
+          disabled={!callActive || !endCall || !canEndCall}
+          loading={callEnding}
+          title="End the current call"
+        />
+        {!callAssistOpen && (
+          <GlossyActionButton
+            icon={<AutoAwesomeIcon sx={{ fontSize: 15 }} />}
+            label="Call Assist"
+            color="#7C3AED"
+            onClick={() => setCallAssistOpen(true)}
+            title="Reopen Call Assist for this call"
+          />
         )}
+      </>
+    ) : null;
+    const workspaceView = view === 'workspace';
+    const stripCallControls = workspaceView && lead ? <>{phoneChipNode}{fetchStartNode}</> : null;
+    const stripEndControls = workspaceView ? endControlsNode : null;
+
+    return (
+      <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column', bgcolor: 'background.default', overflow: 'hidden' }}>
+        <Header
+          onToggleCollapse={null}
+          agentView={view}
+          agentNavigate={id => id === 'workspace' ? openCaller() : navigate(id)}
+          agentWorkspaceLoading={restoringCall || fetchingLead}
+          onAgentRefresh={() => agentRefreshHandler?.()}
+        />
         {/* Break controls previously lived on the empty desk. Keep the same
             controls reachable without requiring an empty caller page. */}
-        {!lead && !restoringCall && !callActive && <Box sx={{ px: '18px', pt: '10px' }}>
+        {!lead && !restoringCall && (!callActive || workspaceView) && <Box sx={{ px: '18px', pt: '10px' }}>
           <LeadStatusStrip onBreak={availability === 'break'} breaking={breaking}
-            onBreakIn={openBreakModal} onBreakOut={endBreak} />
+            onBreakIn={openBreakModal} onBreakOut={endBreak} endControls={stripEndControls} />
         </Box>}
         <Box component="main" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>
           {view === 'workspace' && !lead ? (
@@ -573,6 +564,8 @@ export default function Layout() {
             callActive ? <Box role="status" sx={{ p: 3 }}>Call recovered. Student details are unavailable. End the active call before fetching another lead.</Box> :
             <Navigate to="/agent/dashboard" replace />
           ) : <AgentView
+            callControls={stripCallControls}
+            endControls={stripEndControls}
             onGoToWorkspace={() => navigate('workspace')}
             assistNoteOpen={callAssistNoteOpen}
             onViewAssist={() => {
@@ -617,27 +610,50 @@ export default function Layout() {
   const View = isCounselor ? COUNSELOR_VIEWS[view] : SUPERVISOR_VIEWS[view];
   const student360Match = !isAgent && !isCounselor ? location.pathname.match(STUDENT_360_PATTERN) : null;
 
+  const sidebarProps = {
+    view: activeNavId,
+    onNavigate: navigate,
+    collapsed,
+    onExpand: isCounselor ? () => pinSidebar(true) : undefined,
+    onPointerEnter: event => {
+      if (isCounselor && supportsHover && event.pointerType === 'mouse') setSidebarHovered(true);
+    },
+    onPointerLeave: () => setSidebarHovered(false),
+    onPointerDown: () => setSidebarKeyboardFocused(false),
+    onFocusCapture: event => {
+      if (isCounselor && event.target.matches(':focus-visible')) setSidebarKeyboardFocused(true);
+    },
+    onBlurCapture: event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setSidebarKeyboardFocused(false);
+    },
+  };
+
   return (
     <Box
-      className={collapsed && !isWorkspaceRoute ? 'sh-shell--collapsed' : undefined}
+      className={collapsed && !isWorkspaceRoute && !drawerMode ? 'sh-shell--collapsed' : undefined}
       sx={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
     >
-      <Header onToggleCollapse={handleToggleCollapse} sidebarExpanded={!collapsed}
-        sidebarPinned={isCounselor ? sidebarPinned : undefined} />
+      <Header onToggleCollapse={handleToggleCollapse}
+        sidebarExpanded={drawerMode ? drawerOpen : !collapsed}
+        sidebarPinned={isCounselor && !drawerMode ? sidebarPinned : undefined}
+        sidebarDrawer={drawerMode} />
       <Box sx={{ flex: 1, display: 'flex', overflow: 'hidden', minHeight: 0 }}>
-        <Sidebar view={activeNavId} onNavigate={navigate} collapsed={collapsed}
-          onExpand={isCounselor ? () => setSidebarPinned(true) : undefined}
-          onPointerEnter={event => {
-            if (isCounselor && supportsHover && event.pointerType === 'mouse') setSidebarHovered(true);
-          }}
-          onPointerLeave={() => setSidebarHovered(false)}
-          onPointerDown={() => setSidebarKeyboardFocused(false)}
-          onFocusCapture={event => {
-            if (isCounselor && event.target.matches(':focus-visible')) setSidebarKeyboardFocused(true);
-          }}
-          onBlurCapture={event => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setSidebarKeyboardFocused(false);
-          }} />
+        {drawerMode ? (
+          // Below 900px the navigation is a drawer: no forced rail, closes on navigation, Escape or the backdrop.
+          <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)}
+            PaperProps={{ sx: { width: 280, maxWidth: '86vw' } }}>
+            <Sidebar view={activeNavId} onNavigate={navigate} collapsed={false} inDrawer />
+          </Drawer>
+        ) : isCounselor ? (
+          // The wrapper reserves the pinned width (or the rail); a hover/focus expansion floats over the page
+          // instead of pushing it sideways.
+          <Box sx={{ position: 'relative', flexShrink: 0, width: sidebarPinned ? 250 : 56,
+            transition: 'width 180ms cubic-bezier(0.4,0,0.2,1)', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }}>
+            <Sidebar {...sidebarProps} floating={!sidebarPinned} />
+          </Box>
+        ) : (
+          <Sidebar {...sidebarProps} />
+        )}
         <Box component="main" sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0, bgcolor: 'background.default' }}>
             <Box sx={{
               flex: 1,

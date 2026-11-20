@@ -1,46 +1,40 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Collapse, IconButton, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, IconButton, Typography } from '@mui/material';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import CheckIcon from '@mui/icons-material/Check';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { fetchCallAssistContext } from '../../api/leads.js';
+import { CALL_STATUS, useAgent } from '../../context/AgentContext.jsx';
 
 /* ==========================================================================
-   CALL SCRIPT PANEL: Agent Call Workspace, right column, under the
-   student header (whose contact pills stay exactly as they are) and above
-   the editable profile form. One collapsible section: the call script.
+   CALL SCRIPT PANEL: Agent Call Workspace, right-hand side panel beside the
+   profile form (full height of the profile area).
 
-   Shown as soon as a lead is loaded. The script (opening line, talking
-   points, next question) loads only when the agent asks for it, because the
-   endpoint records a "Call assist opened" audit event. Shows no contact
-   details. Read-only; no API changes.
+   A toggle arrow on its left edge collapses it to a thin handle, so the form
+   gets the full width. Default: open while a call is dialing or connected,
+   collapsed otherwise; the agent's last choice is remembered in
+   localStorage and wins over the default from then on.
+
+   The script (opening line, talking points, next question) loads only when
+   the agent asks for it, because the endpoint records a "Call assist opened"
+   audit event. Shows no contact details. Read-only; no API changes.
    ========================================================================== */
 
-/* ── Small building blocks ─────────────────────────────────────────────── */
+const STORAGE_KEY = 'tasa.callScriptPanel.open';
+const PANEL_WIDTH = 340;
+const HANDLE_WIDTH = 30;
 
-// Collapsible section: the whole title row toggles it.
-function Section({ icon, title, defaultOpen = true, children }) {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <Box>
-      <Box
-        component="button"
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        sx={{ display: 'flex', alignItems: 'center', gap: 0.75, width: 1, p: 0, mb: open ? 1 : 0, border: 'none', bgcolor: 'transparent', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}
-      >
-        <Box component="span" sx={{ display: 'inline-flex', color: 'primary.main' }} aria-hidden="true">{icon}</Box>
-        <Typography component="h3" sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-          {title}
-        </Typography>
-        <ExpandMoreIcon sx={{ ml: 'auto', fontSize: 18, color: 'text.disabled', transform: open ? 'none' : 'rotate(-90deg)', transition: 'transform 120ms ease' }} />
-      </Box>
-      <Collapse in={open} unmountOnExit={false}>{children}</Collapse>
-    </Box>
-  );
-}
+const readChoice = () => {
+  try {
+    const v = window.localStorage.getItem(STORAGE_KEY);
+    return v === '1' ? true : v === '0' ? false : null;
+  } catch { return null; }
+};
+const writeChoice = (open) => {
+  try { window.localStorage.setItem(STORAGE_KEY, open ? '1' : '0'); } catch { /* storage unavailable */ }
+};
 
 /* ── Call script (Call Assist content, on demand) ──────────────────────── */
 
@@ -134,17 +128,72 @@ function CallScript({ leadId }) {
 
 /* ── Panel ─────────────────────────────────────────────────────────────── */
 
-export default function LeadSnapshotPanel({ lead }) {
+export default function CallScriptPanel({ lead }) {
+  const { callStatus } = useAgent();
+  const callLive = callStatus === CALL_STATUS.DIALING || callStatus === CALL_STATUS.CONNECTED;
+  const [choice, setChoice] = useState(readChoice);   // null = no saved choice, use the default
+  const open = choice ?? callLive;
+  const toggle = () => { const next = !open; setChoice(next); writeChoice(next); };
   if (!lead) return null;
+
   return (
     <Box
-      component="section"
+      component="aside"
       aria-label="Call script"
-      sx={{ flexShrink: 0, borderTop: 1, borderColor: 'divider', px: 1.5, py: 1.25 }}
+      sx={{
+        position: 'relative',
+        flexShrink: 0,
+        width: { xs: '100%', md: open ? PANEL_WIDTH : HANDLE_WIDTH },
+        transition: 'width 160ms ease',
+        borderLeft: { md: 1 },
+        borderTop: { xs: 1, md: 0 },
+        borderColor: 'divider',
+        bgcolor: 'background.paper',
+        display: 'flex',
+        flexDirection: 'column',
+        minHeight: 0,
+      }}
     >
-      <Section icon={<AutoAwesomeIcon sx={{ fontSize: 15 }} />} title="Call script">
-        <CallScript leadId={lead._id} />
-      </Section>
+      {/* Toggle arrow on the panel's edge */}
+      <IconButton
+        size="small"
+        onClick={toggle}
+        aria-label={open ? 'Collapse call script' : 'Open call script'}
+        aria-expanded={open}
+        title={open ? 'Collapse call script' : 'Open call script'}
+        sx={{
+          display: { xs: 'none', md: 'inline-flex' },
+          position: 'absolute', top: 14, left: -13, zIndex: 3, width: 26, height: 26,
+          bgcolor: 'background.paper', border: 1, borderColor: 'divider', boxShadow: 'xs',
+          '&:hover': { bgcolor: 'action.hover', borderColor: 'primary.main' },
+        }}
+      >
+        {open ? <ChevronRightIcon sx={{ fontSize: 18 }} /> : <ChevronLeftIcon sx={{ fontSize: 18 }} />}
+      </IconButton>
+
+      {open ? (
+        <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: 1.5, py: 1.25 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1.25 }}>
+            <AutoAwesomeIcon sx={{ fontSize: 15, color: 'primary.main' }} />
+            <Typography component="h3" sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Call script
+            </Typography>
+          </Box>
+          <CallScript leadId={lead._id} />
+        </Box>
+      ) : (
+        <Box
+          component="button"
+          type="button"
+          onClick={toggle}
+          aria-label="Open call script"
+          sx={{ display: { xs: 'none', md: 'flex' }, flex: 1, minHeight: 0, alignItems: 'flex-start', justifyContent: 'center', pt: 6, border: 'none', bgcolor: 'transparent', cursor: 'pointer', color: 'text.secondary', fontFamily: 'inherit', '&:hover': { color: 'primary.main', bgcolor: 'action.hover' } }}
+        >
+          <Typography sx={{ writingMode: 'vertical-rl', fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
+            Call script
+          </Typography>
+        </Box>
+      )}
     </Box>
   );
 }

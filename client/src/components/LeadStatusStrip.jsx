@@ -20,8 +20,9 @@ import ReviveLeadButton from './ReviveLeadButton.jsx';
    Compact height, small muted uppercase labels with values, subtle vertical
    dividers between a small number of leading context items. Reads straight
    from lead / interactions, and hosts the agent activity actions (break,
-   WhatsApp). Call controls (Fetch / Start / End) and the Live status live in
-   the top nav bar instead. When no lead is loaded it renders just the
+   WhatsApp) and the call controls: phone chip + Fetch/Start after the
+   Disposition chip, End Call + timer just before Break In. The Live status
+   lives in the top nav bar. When no lead is loaded it renders just the
    right-side actions (Break In / Break Out) so they stay reachable.
 
    Dropped state (Drop Lead disposition) is surfaced by the disposition pill;
@@ -87,8 +88,10 @@ export default function LeadStatusStrip({
   onBreakOut,
   onWhatsApp,
   onDropStatusChange,
+  callControls = null,   // phone chip + Fetch/Start, after the Disposition chip
+  endControls = null,    // timer + End Call, just before Break In (active call only)
 }) {
-  const hasActions = Boolean(onBreakIn || onBreakOut || onWhatsApp);
+  const hasActions = Boolean(onBreakIn || onBreakOut || onWhatsApp || endControls);
   if (!lead && !hasActions) return null;
 
   const assignedDate = lead ? fmtDate(lead.assignedAt) || fmtDate(lead.createdAt) : null;
@@ -167,6 +170,11 @@ export default function LeadStatusStrip({
           ) : (
             <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: 'text.disabled', whiteSpace: 'nowrap' }}>—</Typography>
           )}
+          {callControls && (
+            <Box sx={{ ml: 1.5, display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 1, minWidth: 0 }}>
+              {callControls}
+            </Box>
+          )}
         </>
       )}
 
@@ -182,6 +190,7 @@ export default function LeadStatusStrip({
                 title="Bring this lead back into the active queue"
               />
             )}
+            {endControls}
             {onBreakIn && (
               <GlossyActionButton
                 icon={<PauseCircleIcon sx={{ fontSize: 15 }} />}
