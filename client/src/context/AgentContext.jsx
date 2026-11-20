@@ -6,7 +6,7 @@ import { startClickToCall, fetchCallStatus, reportCallStatus, endClickToCall, fe
 import { fetchLeadById, createInteraction } from '../api/leads.js';
 import { browserPhone } from '../telephony/browserPhone.js';
 import { useToast } from './ToastContext.jsx';
-import { useCache } from './CacheContext.jsx';
+import { useCache, isAgentDashboardKey } from './CacheContext.jsx';
 
 export const BREAK_TYPES = [
   'Morning Tea Break',
@@ -274,6 +274,7 @@ export function AgentProvider({ children }) {
       invalidate('supervisor-attention');
       invalidate('supervisor-queues');
       invalidate('supervisor-dashboard-summary');
+      invalidate(isAgentDashboardKey); // claiming a lead changes the agent's buckets
       return data.data.lead;
     } catch (err) {
       // Do NOT clear the current student on failure (Part 2) — the agent keeps
@@ -804,6 +805,9 @@ export function AgentProvider({ children }) {
       setInteractionVersion((v) => v + 1);
       setLead(null);
       setStoredAgentLeadId(null);
+      // The outcome moves the lead between buckets (RNR, Not Reachable, Callbacks...), so the
+      // dashboard tiles and queues must not be served from cache when the agent returns.
+      invalidate(isAgentDashboardKey);
       setCallStatus(CALL_STATUS.IDLE);
       push('Disposition saved. Lead updated successfully.', 'success');
       return { success: true };
@@ -811,7 +815,7 @@ export function AgentProvider({ children }) {
       push(err?.response?.data?.message || 'Could not save disposition', 'danger');
       return { success: false };
     }
-  }, [lead, push, stopStatusPolling, closeOutActiveCall, setActiveCallState]);
+  }, [lead, push, stopStatusPolling, closeOutActiveCall, setActiveCallState, invalidate]);
 
   const value = useMemo(
     () => ({

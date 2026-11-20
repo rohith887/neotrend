@@ -25,7 +25,7 @@ import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import { fetchAssignedLeads } from '../../api/dashboard.js';
 import { CountryLabel } from '../../utils/flag.jsx';
 import { fmtExact, timeAgo } from '../../utils/relativeTime.js';
-import { useCache } from '../../context/CacheContext.jsx';
+import { useCache, isAgentDashboardKey } from '../../context/CacheContext.jsx';
 import ReviveLeadButton from '../ReviveLeadButton.jsx';
 import StatusChip from '../../ui/mui/StatusChip.jsx';
 import {
@@ -212,7 +212,7 @@ const PRESET_CONTEXT_LABEL = {
   'rnr6PlusLeads':        'RNR 6+ Leads',
 };
 
-export default function AssignedLeadsDrawer({ open, onClose, preset, onOpenLead, fetchingLead }) {
+export default function AssignedLeadsDrawer({ open, onClose, preset, onOpenLead, fetchingLead, onTotal }) {
   const { invalidate } = useCache();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -325,13 +325,17 @@ export default function AssignedLeadsDrawer({ open, onClose, preset, onOpenLead,
       if (seq !== reqSeqRef.current) return; // stale response — drop it
       setData(d);
       setError(null);
+      // Report the live total of the tile's own bucket (no search / user filters on top) so the
+      // dashboard can notice when its KPI tile disagrees with this list and refresh itself.
+      const unfiltered = !debounced && !status && !priority && !country && !intake && presetStatuses.length === 0;
+      if (unfiltered) onTotal?.(d.total);
     } catch (err) {
       if (seq !== reqSeqRef.current) return; // stale response — drop it
       setError(err?.response?.data?.message || err?.message || 'Could not load assigned leads');
     } finally {
       if (seq === reqSeqRef.current) setLoading(false);
     }
-  }, [open, page, debounced, status, presetStatuses, presetDropStatus, presetRnrMode, preset, priority, country, intake]);
+  }, [open, page, debounced, status, presetStatuses, presetDropStatus, presetRnrMode, preset, priority, country, intake, onTotal]);
 
   useEffect(() => {
     fetchData();
@@ -474,7 +478,7 @@ export default function AssignedLeadsDrawer({ open, onClose, preset, onOpenLead,
                   lead={l}
                   onRevived={() => {
                     fetchData();
-                    invalidate('agent-dashboard-summary');
+                    invalidate(isAgentDashboardKey);
                   }}
                   title={`Revive ${l.studentName} — restores it to the active workflow`}
                 />
@@ -525,7 +529,9 @@ export default function AssignedLeadsDrawer({ open, onClose, preset, onOpenLead,
             Assigned Leads
           </Typography>
           <Typography sx={{ fontSize: 11, fontWeight: 600, color: presetColor ? accent : 'text.secondary', lineHeight: 1.2, mt: 0.25 }} noWrap>
-            {activePresetKey ? PRESET_CONTEXT_LABEL[activePresetKey] || 'Assigned Leads' : 'All Assigned Leads'}
+            {preset?.rnr === 'escalated'
+              ? 'RNR 6+ Leads'
+              : activePresetKey ? PRESET_CONTEXT_LABEL[activePresetKey] || 'Assigned Leads' : 'All Assigned Leads'}
           </Typography>
         </Box>
         <Box

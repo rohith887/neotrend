@@ -4,6 +4,11 @@ import { useAuth } from './AuthContext.jsx';
 const CacheContext = createContext(null);
 const STALE_MS = 30_000;
 
+// Predicate for invalidate(): every cached agent-dashboard query (KPI summary, Callbacks,
+// RNR, Not Reachable, Ready to Call, performance...). Call it after anything that changes
+// an agent's leads so the tiles and the Assigned Leads drawer read the same fresh data.
+export const isAgentDashboardKey = (key) => String(key).startsWith('agent-dashboard');
+
 // Global event bus for cache invalidation — allows any component to notify
 // live useCachedFetch hooks to refetch when data changes.
 const invalidationBus = new EventTarget();

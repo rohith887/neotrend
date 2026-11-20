@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -274,6 +274,19 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
     registerAgentRefresh(refresh);
     return () => registerAgentRefresh(null);
   }, [refresh]);
+
+  // The drawer reports the live total of the bucket it was opened for. If the KPI tile shows
+  // something else, the dashboard data is stale: refetch every panel once (the signature guard
+  // stops a loop if the two keep disagreeing for a real reason).
+  const driftRef = useRef('');
+  const handleDrawerTotal = useCallback((total) => {
+    const shown = summary?.[assignedKey];
+    if (typeof shown !== 'number' || shown === total) { driftRef.current = ''; return; }
+    const sig = `${assignedKey}:${shown}:${total}`;
+    if (driftRef.current === sig) return;
+    driftRef.current = sig;
+    refetchSummary(); refetchCallbacks(); refetchRnrQueue(); refetchNotReachableQueue(); refetchReady();
+  }, [summary, assignedKey, refetchSummary, refetchCallbacks, refetchRnrQueue, refetchNotReachableQueue, refetchReady]);
 
   const handleKpiClick = (kpi) => {
     setAssignedKey(kpi.key);
@@ -892,6 +905,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
         preset={assignedPreset}
         onOpenLead={openAssignedLead}
         fetchingLead={fetchingLead}
+        onTotal={handleDrawerTotal}
       />
 
       {/* ── Performance Summary drilldown ── */}
