@@ -1,5 +1,5 @@
   import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-  import { Avatar, Box, Divider, Typography } from '@mui/material';
+  import { Avatar, Box, Divider, Tooltip, Typography } from '@mui/material';
   import ArrowBackIcon from '@mui/icons-material/ArrowBack';
   import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
   import CheckCircleIcon from '@mui/icons-material/CheckCircle';
@@ -9,11 +9,12 @@
   import PhoneIcon from '@mui/icons-material/Phone';
   import PublicIcon from '@mui/icons-material/Public';
   import RestartAltIcon from '@mui/icons-material/RestartAlt';
+  import ExitToAppIcon from '@mui/icons-material/ExitToApp';
   import SchoolIcon from '@mui/icons-material/School';
   import SourceIcon from '@mui/icons-material/Source';
   import client from '../api/client.js';
   import { auditEvent } from '../api/audit.js';
-  import { CALL_STATUS, useAgent } from '../context/AgentContext.jsx';
+  import { CALL_ACTIVE, CALL_STATUS, useAgent } from '../context/AgentContext.jsx';
   import { useToast } from '../context/ToastContext.jsx';
   import { useCachedFetch } from '../context/CacheContext.jsx';
   import { buildProfilePayload, fromLead } from '../utils/leadProfile.js';
@@ -100,7 +101,7 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
     uses MUI.
     ========================================================================== */
 
-  export default function AgentWorkspace({ student, role = 'agent', onBack, mode = 'work', onLeadSaved, assistNoteOpen, onViewAssist, onDismissAssist, callControls, endControls }) {
+  export default function AgentWorkspace({ student, role = 'agent', onBack, mode = 'work', onLeadSaved, assistNoteOpen, onViewAssist, onDismissAssist, callControls, endControls, onReleaseLead }) {
     const ctx = useAgent();
 
     const {
@@ -264,6 +265,14 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
     }, [interactionVersion, lead?._id]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const onBreak = availability === 'break';
+
+    // Release lead is only available between calls: not while a call is live, and not in
+    // wrap-up (call ended, outcome not submitted yet).
+    const releaseBlockedReason = CALL_ACTIVE.has(callStatus)
+      ? 'End the call before releasing this lead.'
+      : callStatus === CALL_STATUS.ENDED
+        ? 'Submit a call outcome first.'
+        : '';
 
     // ── Disposition form ref + state for unified submit button ──────
     const dispoFormRef = useRef(null);
@@ -531,8 +540,22 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
                   />
                 </Box>
 
-                {/* ── Submit Disposition — anchored bottom of the workflow panel ── */}
+                {/* ── Release lead + Submit Disposition — anchored bottom of the workflow panel ── */}
                 <Box sx={{ flexShrink: 0, mt: 'auto', borderTop: 1, borderColor: 'divider', px: 2, py: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1, flexWrap: 'wrap', bgcolor: 'background.paper' }}>
+                  {onReleaseLead && (
+                    <Tooltip title={releaseBlockedReason || 'Go back to the dashboard. The lead stays open as your current lead until you submit a call outcome.'}>
+                      <Box component="span" sx={{ display: 'inline-flex' }}>
+                        <SecondaryButton
+                          size="small"
+                          startIcon={<ExitToAppIcon sx={{ fontSize: 14 }} />}
+                          onClick={onReleaseLead}
+                          disabled={!!releaseBlockedReason || dispoState?.submitting}
+                        >
+                          Release lead
+                        </SecondaryButton>
+                      </Box>
+                    </Tooltip>
+                  )}
                   <PrimaryButton
                     size="small"
                     startIcon={<CheckCircleIcon sx={{ fontSize: 13 }} />}

@@ -594,6 +594,7 @@ export default function Layout() {
             callControls={stripCallControls}
             endControls={stripEndControls}
             onGoToWorkspace={() => navigate('workspace')}
+            onReleaseLead={() => navigate('dashboard')}
             assistNoteOpen={callAssistNoteOpen}
             onViewAssist={() => {
               setCallAssistNoteOpen(false);

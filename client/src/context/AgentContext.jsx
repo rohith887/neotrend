@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import client from '../api/client.js';
 import { auditEvent } from '../api/audit.js';
-import { getToken } from '../api/storage.js';
+import { getToken, getStoredAgentLeadId, setStoredAgentLeadId } from '../api/storage.js';
 import { startClickToCall, fetchCallStatus, reportCallStatus, endClickToCall, fetchActiveCall, endActiveCall } from '../api/calls.js';
 import { fetchLeadById, createInteraction } from '../api/leads.js';
 import { browserPhone } from '../telephony/browserPhone.js';
@@ -265,6 +265,7 @@ export function AgentProvider({ children }) {
       );
       if (fetchSeqRef.current !== seq) return null;
       setLead(data.data.lead);
+      setStoredAgentLeadId(data.data.lead?._id);
       // Fetch landed on a clean idle state — clear any stale client call refs.
       callStartedAtRef.current = null;
       callDurationRef.current = 0;
@@ -359,7 +360,22 @@ export function AgentProvider({ children }) {
     (async () => {
       try {
         const active = await fetchActiveCall();
-        if (cancelled || !active?.callId) return;
+        if (cancelled) return;
+        if (!active?.callId) {
+          // No live call. Bring back the lead the agent had open before the reload
+          // (id kept in sessionStorage). A lead that can no longer be opened is forgotten.
+          const storedId = getStoredAgentLeadId();
+          if (storedId) {
+            try {
+              const stored = await fetchLeadById(storedId);
+              if (cancelled) return;
+              if (stored) setLead(stored); else setStoredAgentLeadId(null);
+            } catch {
+              setStoredAgentLeadId(null);
+            }
+          }
+          return;
+        }
         setActiveCallState({
           id: active.callId,
           providerCallId: active.providerCallId || null,
@@ -387,7 +403,7 @@ export function AgentProvider({ children }) {
           try {
             const restoredLead = await fetchLeadById(active.lead);
             if (cancelled) return;
-            if (restoredLead) setLead(restoredLead);
+            if (restoredLead) { setLead(restoredLead); setStoredAgentLeadId(restoredLead._id); }
           } catch {
             // Lead restore is best-effort — the call stays recovered.
           }
@@ -787,6 +803,7 @@ export function AgentProvider({ children }) {
       setActiveCallState(null);
       setInteractionVersion((v) => v + 1);
       setLead(null);
+      setStoredAgentLeadId(null);
       setCallStatus(CALL_STATUS.IDLE);
       push('Disposition saved. Lead updated successfully.', 'success');
       return { success: true };
