@@ -30,6 +30,7 @@ import StudentProfileForm from './StudentProfileForm.jsx';
 import LeadStatusStrip from './LeadStatusStrip.jsx';
 import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
   import DispositionPanel from './DispositionPanel.jsx';
+  import LeadSnapshotPanel from './agent/LeadSnapshotPanel.jsx';
   import SupervisorDispositionPanel from './supervisor/SupervisorDispositionPanel.jsx';
   import StatusChip from '../ui/mui/StatusChip.jsx';
   import WhatsAppActionButton from './WhatsAppActionButton.jsx';
@@ -300,6 +301,13 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
     const assignedAgent = lead?.assignedTo
       ? [lead.assignedTo.firstName, lead.assignedTo.lastName].filter(Boolean).join(' ')
       : '';
+    // Agent right column: lead snapshot under the student header as soon as a
+    // lead is loaded. Hidden while the editable profile form is open
+    // ('Interested') and for dropped leads, whose details stay hidden.
+    const showSnapshot = isAgent && !isView && !!lead
+      && selectedDisposition !== 'Interested'
+      && String(lead?.dropStatus || '') !== 'dropped';
+
     const dispositionName = (() => {
       const d = lead?.currentDisposition;
       if (!d) return null;
@@ -530,8 +538,17 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
 
                 {/* ── Discard + Submit Disposition — anchored bottom of workflow panel ── */}
                 <Box sx={{ flexShrink: 0, mt: 'auto', borderTop: 1, borderColor: 'divider', px: 1.5, py: 1, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.75, flexWrap: 'wrap', bgcolor: 'background.paper' }}>
-                  <SecondaryButton size="small" startIcon={<RestartAltIcon sx={{ fontSize: 13 }} />} onClick={discardProfile} disabled={dispoState?.submitting}>
-                    Discard
+                  {/* Resets unsaved student-profile edits only; the selected call
+                      outcome and remarks are kept. Disabled until something changed
+                      (same rule as the supervisor view). */}
+                  <SecondaryButton
+                    size="small"
+                    startIcon={<RestartAltIcon sx={{ fontSize: 13 }} />}
+                    onClick={discardProfile}
+                    disabled={dispoState?.submitting || !profileDirty}
+                    title={profileDirty ? 'Undo unsaved changes to the student profile. Your call outcome and remarks are kept.' : 'No unsaved profile changes'}
+                  >
+                    Reset profile changes
                   </SecondaryButton>
                   <PrimaryButton
                     size="small"
@@ -548,6 +565,10 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
 
               {/* ── Agent RIGHT — Student Information (~65%) ────── */}
               <Box component="section" sx={{ bgcolor: 'background.paper', minWidth: 0, minHeight: 0, maxHeight: { xs: '55vh', md: 'none' }, display: 'flex', flexDirection: 'column', overflowY: { xs: 'auto', md: 'hidden' } }}>
+                {/* Header + contact pills (unchanged). While the snapshot shows,
+                    the header only takes its own height and the snapshot fills
+                    the rest; the editable form ('Interested') takes the column. */}
+                <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: showSnapshot ? '0 0 auto' : 1 }}>
                 <StudentProfileForm
                   lead={lead}
                   interactions={interactions}
@@ -565,6 +586,16 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
                     refetchLifecycle();
                   }}
                 />
+                </Box>
+                {showSnapshot && (
+                  <LeadSnapshotPanel
+                    lead={lead}
+                    interactions={interactions}
+                    lifecycleEvents={lifecycleData?.events ?? []}
+                    loadingHistory={loadingHistory}
+                    historyError={historyError}
+                  />
+                )}
               </Box>
             </>
           ) : (

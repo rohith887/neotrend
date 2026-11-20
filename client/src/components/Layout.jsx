@@ -18,6 +18,8 @@ import { useAgent, CALL_STATUS, CALL_ACTIVE, formatDuration } from '../context/A
 import { setNavigate } from '../api/navigation.js';
 import { rolesForNav } from './Sidebar.jsx';
 import GlossyActionButton from '../ui/mui/GlossyActionButton.jsx';
+import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
+import StatusChip from '../ui/mui/StatusChip.jsx';
 import Sidebar from './Sidebar.jsx';
 import Header from './Header.jsx';
 import Footer from './Footer.jsx';
@@ -466,47 +468,86 @@ export default function Layout() {
                   )}
                 </Box>
               )}
-              <GlossyActionButton
-                icon={<CallReceivedIcon sx={{ fontSize: 15 }} />}
-                label={fetchingLead ? 'Fetching…' : 'Fetch Call'}
-                color="#0f766e"
-                onClick={async () => { if (await fetchCall()) navigate('workspace'); }}
-                disabled={!canFetchCall}
-                loading={fetchingLead}
-                title="Fetch the next lead to call"
-              />
-              {callActive && (
-                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, fontSize: 12, fontWeight: 700, color: 'text.primary', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                  <TimerIcon sx={{ fontSize: 13, color: 'text.disabled' }} />
-                  {formatDuration(callElapsedMs)}
-                </Box>
+              {/* Buttons by call state (CALL_STATUS values, no new states).
+                  Only the actions that apply now are shown; each keeps its
+                  existing enable/disable rule (canFetchCall / canStartCall /
+                  canEndCall above):
+                    dialing / connected / ending → timer + End Call only
+                    fetching                     → Fetch Call, disabled, spinner
+                    lead, idle or ended (wrap-up) → Start Call (primary) + Fetch Call (secondary)
+                    no lead                      → Fetch Call only */}
+              {callActive ? (
+                <>
+                  <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, fontSize: 12, fontWeight: 700, color: 'text.primary', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                    <TimerIcon sx={{ fontSize: 13, color: 'text.disabled' }} />
+                    {formatDuration(callElapsedMs)}
+                  </Box>
+                  <GlossyActionButton
+                    icon={<CallEndIcon sx={{ fontSize: 15 }} />}
+                    label="End Call"
+                    color="#B91C1C"
+                    onClick={endCall}
+                    disabled={!callActive || !endCall || !canEndCall}
+                    loading={callEnding}
+                    title="End the current call"
+                  />
+                </>
+              ) : fetchingLead || callStatus === CALL_STATUS.FETCHING ? (
+                <GlossyActionButton
+                  icon={<CallReceivedIcon sx={{ fontSize: 15 }} />}
+                  label="Fetching…"
+                  color="#0f766e"
+                  disabled
+                  loading
+                  title="Fetching the next lead…"
+                />
+              ) : lead ? (
+                <>
+                  {callStatus === CALL_STATUS.ENDED && (
+                    <StatusChip
+                      status="Wrap-up: submit the call outcome"
+                      tone="warning"
+                      dot={false}
+                      title="Call ended. Choose the call outcome and submit it."
+                      sx={{ height: 24, fontSize: 12, fontWeight: 600 }}
+                    />
+                  )}
+                  <SecondaryButton
+                    size="small"
+                    startIcon={<CallReceivedIcon sx={{ fontSize: 15 }} />}
+                    onClick={async () => { if (await fetchCall()) navigate('workspace'); }}
+                    disabled={!canFetchCall}
+                    title="Skip to the next lead"
+                    sx={{ whiteSpace: 'nowrap' }}
+                  >
+                    Fetch Call
+                  </SecondaryButton>
+                  {/* Single entry point for the softphone: Start Call OPENS the
+                      dialer (dial pad, hold, mute, transfer, conference, DTMF,
+                      hang up) instead of placing a call blind. The widget's own
+                      Call button is what actually dials, so a mis-tap can never
+                      ring a student. The status chip above stays clickable to
+                      bring the widget back after it has been closed mid-call. */}
+                  <GlossyActionButton
+                    icon={<CallMadeIcon sx={{ fontSize: 15 }} />}
+                    label="Start Call"
+                    color="#166534"
+                    onClick={() => setDialerOpen(true)}
+                    disabled={!canStartCall}
+                    pulse={canStartCall}
+                    title="Open the softphone — dial pad, hold, mute, transfer and conference"
+                  />
+                </>
+              ) : (
+                <GlossyActionButton
+                  icon={<CallReceivedIcon sx={{ fontSize: 15 }} />}
+                  label="Fetch Call"
+                  color="#0f766e"
+                  onClick={async () => { if (await fetchCall()) navigate('workspace'); }}
+                  disabled={!canFetchCall}
+                  title="Fetch the next lead to call"
+                />
               )}
-
-              {/* Single entry point for the softphone: Start Call OPENS the
-                  dialer (dial pad, hold, mute, transfer, conference, DTMF,
-                  hang up) instead of placing a call blind. The widget's own
-                  Call button is what actually dials, so a mis-tap can never
-                  ring a student. The status chip above stays clickable to
-                  bring the widget back after it has been closed mid-call. */}
-              <GlossyActionButton
-                icon={<CallMadeIcon sx={{ fontSize: 15 }} />}
-                label="Start Call"
-                color="#166534"
-                onClick={() => setDialerOpen(true)}
-                disabled={!canStartCall}
-                pulse={canStartCall}
-                title="Open the softphone — dial pad, hold, mute, transfer and conference"
-              />
-
-              <GlossyActionButton
-                icon={<CallEndIcon sx={{ fontSize: 15 }} />}
-                label="End Call"
-                color="#B91C1C"
-                onClick={endCall}
-                disabled={!callActive || !endCall || !canEndCall}
-                loading={callEnding}
-                title="End the current call"
-              />
 
               {callActive && !callAssistOpen && (
                 <GlossyActionButton

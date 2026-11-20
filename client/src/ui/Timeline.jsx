@@ -66,7 +66,8 @@ export default function Timeline({ items = [], emptyText = 'No activity yet' }) 
               >
                 <Icon sx={{ fontSize: 13 }} />
               </Box>
-              {!isLast && <Box sx={{ flex: 1, width: 1, minHeight: 16, bgcolor: 'divider' }} />}
+              {/* 1px connector. (`width: 1` in sx means 100%, which drew a grey block.) */}
+              {!isLast && <Box sx={{ flex: 1, width: '1px', minHeight: 16, bgcolor: 'divider' }} />}
             </Box>
             <Box sx={{ pb: isLast ? 0 : 2, pt: 0.25, minWidth: 0, flex: 1 }}>
               <Typography sx={{ fontSize: 13, fontWeight: 700, letterSpacing: '-0.01em', color: 'text.primary', wordBreak: 'break-word' }}>

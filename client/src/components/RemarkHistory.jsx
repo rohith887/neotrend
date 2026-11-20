@@ -1,7 +1,10 @@
-import { useMemo } from 'react';
-import { Box, Chip, Divider, Typography } from '@mui/material';
+import { useMemo, useState } from 'react';
+import { Box, Button, Chip, Divider, Typography } from '@mui/material';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ForumIcon from '@mui/icons-material/Forum';
 import PersonIcon from '@mui/icons-material/Person';
+import { groupRnrRuns, runDateRange } from '../utils/rnrRuns.js';
 
 /* ── Small helpers (kept local; same data shape as ActivityPanel) ────── */
 
@@ -111,6 +114,69 @@ function MentionedText({ text, mentions }) {
   return <>{nodes}</>;
 }
 
+/* ── One remark card ──────────────────────────────────────────────────── */
+function RemarkCard({ it }) {
+  return (
+    <Box sx={{
+      border: 1, borderColor: 'divider', borderRadius: 1, px: 1.25, py: 0.75,
+      display: 'flex', flexDirection: 'column', gap: 0.375,
+    }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, justifyContent: 'space-between' }}>
+        <DispositionChip name={dispName(it)} color={dispColor(it)} />
+        <Typography sx={{ fontSize: 10, color: 'text.disabled' }}>{fmtDateTime(it.calledAt || it.createdAt)}</Typography>
+      </Box>
+      <Typography sx={{ fontSize: 12, color: 'text.primary', lineHeight: 1.45, wordBreak: 'break-word' }}>
+        <MentionedText text={it.remarks} mentions={it.mentionedUsers} />
+      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+        <PersonIcon sx={{ fontSize: 11, color: 'text.disabled' }} />
+        <Typography sx={{ fontSize: 11, color: 'text.disabled' }}>{agentName(it)}</Typography>
+      </Box>
+    </Box>
+  );
+}
+
+/* ── A run of consecutive RNR remarks, collapsed to one card ─────────────
+   Shows the count, the date range and the latest note; "Show all" expands
+   it back into the individual cards. */
+function RnrRunCard({ items, expanded, onToggle }) {
+  const latest = items[0];
+  const toggle = (
+    <Button
+      size="small"
+      onClick={onToggle}
+      aria-expanded={expanded}
+      endIcon={expanded ? <ExpandLessIcon sx={{ fontSize: 14 }} /> : <ExpandMoreIcon sx={{ fontSize: 14 }} />}
+      sx={{ alignSelf: 'flex-start', minHeight: 0, py: 0.125, px: 0.75, fontSize: 12, fontWeight: 600 }}
+    >
+      {expanded ? 'Collapse' : `Show all ${items.length}`}
+    </Button>
+  );
+  if (expanded) {
+    return (
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+        {items.map((it) => <RemarkCard key={it._id} it={it} />)}
+        {toggle}
+      </Box>
+    );
+  }
+  return (
+    <Box sx={{
+      border: 1, borderColor: 'divider', borderStyle: 'dashed', borderRadius: 1, px: 1.25, py: 0.75,
+      display: 'flex', flexDirection: 'column', gap: 0.375, bgcolor: 'action.hover',
+    }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, justifyContent: 'space-between' }}>
+        <DispositionChip name={`RNR ×${items.length}`} color={dispColor(latest)} />
+        <Typography sx={{ fontSize: 10, color: 'text.disabled' }}>{runDateRange(items)}</Typography>
+      </Box>
+      <Typography sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.45, wordBreak: 'break-word' }}>
+        {items.length} RNR attempts in a row. Latest: <MentionedText text={latest.remarks} mentions={latest.mentionedUsers} />
+      </Typography>
+      {toggle}
+    </Box>
+  );
+}
+
 /* ── Remark History — compact chronological list (newest first) ─────── */
 export default function RemarkHistory({ interactions = [], maxHeight = 220, fill = false, scrollable = true }) {
   const remarks = useMemo(() => {
@@ -118,6 +184,22 @@ export default function RemarkHistory({ interactions = [], maxHeight = 220, fill
       .filter((it) => it.remarks && it.remarks.trim())
       .sort((a, b) => new Date(b.calledAt || b.createdAt || 0) - new Date(a.calledAt || a.createdAt || 0));
   }, [interactions]);
+
+  // Consecutive RNR remarks collapse into one card (expandable per run).
+  const groups = useMemo(() => groupRnrRuns(remarks), [remarks]);
+  const [expandedRuns, setExpandedRuns] = useState(() => new Set());
+  const toggleRun = (key) => setExpandedRuns((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+
+  const list = groups.map((g) => {
+    const key = g.items[0]._id;
+    return g.rnr && g.items.length > 1
+      ? <RnrRunCard key={key} items={g.items} expanded={expandedRuns.has(key)} onToggle={() => toggleRun(key)} />
+      : <RemarkCard key={key} it={g.items[0]} />;
+  });
 
   return (
     <Box sx={fill ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } : undefined}>
@@ -133,24 +215,7 @@ export default function RemarkHistory({ interactions = [], maxHeight = 220, fill
             </Box>
           ) : (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, maxHeight: '100%', minHeight: 0, overflowY: 'auto', pr: 0.25 }}>
-              {remarks.map((it) => (
-                <Box key={it._id} sx={{
-                  border: 1, borderColor: 'divider', borderRadius: 1, px: 1.25, py: 0.75,
-                  display: 'flex', flexDirection: 'column', gap: 0.375,
-                }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, justifyContent: 'space-between' }}>
-                    <DispositionChip name={dispName(it)} color={dispColor(it)} />
-                    <Typography sx={{ fontSize: 10, color: 'text.disabled' }}>{fmtDateTime(it.calledAt || it.createdAt)}</Typography>
-                  </Box>
-                  <Typography sx={{ fontSize: 12, color: 'text.primary', lineHeight: 1.45, wordBreak: 'break-word' }}>
-                    <MentionedText text={it.remarks} mentions={it.mentionedUsers} />
-                  </Typography>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                    <PersonIcon sx={{ fontSize: 11, color: 'text.disabled' }} />
-                    <Typography sx={{ fontSize: 11, color: 'text.disabled' }}>{agentName(it)}</Typography>
-                  </Box>
-                </Box>
-              ))}
+              {list}
             </Box>
           )}
         </Box>
@@ -162,24 +227,7 @@ export default function RemarkHistory({ interactions = [], maxHeight = 220, fill
             </Typography>
           ) : (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, pr: 0.25, ...(scrollable ? { maxHeight, overflowY: 'auto' } : {}) }}>
-              {remarks.map((it) => (
-                <Box key={it._id} sx={{
-                  border: 1, borderColor: 'divider', borderRadius: 1, px: 1.25, py: 0.75,
-                  display: 'flex', flexDirection: 'column', gap: 0.375,
-                }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, justifyContent: 'space-between' }}>
-                    <DispositionChip name={dispName(it)} color={dispColor(it)} />
-                    <Typography sx={{ fontSize: 10, color: 'text.disabled' }}>{fmtDateTime(it.calledAt || it.createdAt)}</Typography>
-                  </Box>
-                  <Typography sx={{ fontSize: 12, color: 'text.primary', lineHeight: 1.45, wordBreak: 'break-word' }}>
-                    <MentionedText text={it.remarks} mentions={it.mentionedUsers} />
-                  </Typography>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                    <PersonIcon sx={{ fontSize: 11, color: 'text.disabled' }} />
-                    <Typography sx={{ fontSize: 11, color: 'text.disabled' }}>{agentName(it)}</Typography>
-                  </Box>
-                </Box>
-              ))}
+              {list}
             </Box>
           )}
         </Box>

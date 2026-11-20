@@ -28,7 +28,8 @@ export default function DispositionPanel({
       sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', border: 'none', boxShadow: 'none', borderRadius: 0, overflow: 'hidden' }}
       contentSx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', p: 0, overflow: 'hidden' }}
     >
-      <CounselorHandoffButton />
+      {/* "Call outcome" heads the picker; Hand off to counselor is a separate
+          action below the outcome fields, not part of the outcome itself. */}
       <DispositionForm
         ref={dispoFormRef}
         profileForm={profileForm}
@@ -36,6 +37,10 @@ export default function DispositionPanel({
         onSaveProfile={onSaveProfile}
         onDispositionChange={onDispositionChange}
         onFormStateChange={onDispoStateChange}
+        heading="Call outcome"
+        quickRemarks
+        rnrAttemptLabel
+        afterFields={<CounselorHandoffButton />}
       >
         <RemarkHistory interactions={interactions} fill />
       </DispositionForm>

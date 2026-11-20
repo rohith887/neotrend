@@ -1,11 +1,12 @@
 import { keyframes } from '@emotion/react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Alert, Box, Button, Checkbox, Divider, FormControlLabel, LinearProgress, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Chip, Divider, FormControlLabel, LinearProgress, TextField, Typography } from '@mui/material';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import CallMadeIcon from '@mui/icons-material/CallMade';
 import ChatBubbleIcon from '@mui/icons-material/ChatBubble';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import InfoIcon from '@mui/icons-material/Info';
+import PhoneCallbackIcon from '@mui/icons-material/PhoneCallback';
 import { CALL_ACTIVE, CALL_STATUS, useAgent } from '../context/AgentContext.jsx';
 import { useDispositions } from '../api/useDispositions.js';
 import client from '../api/client.js';
@@ -57,8 +58,8 @@ const DISP_FIELD_LABELS = {
 
 // ── Small helpers ─────────────────────────────────────────────────
 // Section divider with label
-const FormSection = ({ icon, title, optional = false }) => (
-  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, mt: 2, mb: 1 }}>
+const FormSection = ({ icon, title, optional = false, sx }) => (
+  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, mt: 2, mb: 1, ...sx }}>
     <Box
       component="span"
       sx={{
@@ -88,15 +89,38 @@ const FormSection = ({ icon, title, optional = false }) => (
   </Box>
 );
 
+// One-tap remark presets (agent workspace). They only fill the free-text
+// remarks field; nothing new is sent to the API.
+const QUICK_REMARKS = ['Did not pick up', 'Switched off', 'Asked to call later'];
+
+// Mirrors NEVER_REQUIRES_CALLBACK in server/src/services/interaction.service.js:
+// the server never schedules a callback for these, so never ask for a date.
+const NEVER_REQUIRES_CALLBACK = new Set(['RNR']);
+
+// "RNR #5": the attempt this RNR will be, from the lifetime `total` that
+// GET /interactions/rnr-limits already returns. Display + remark text only.
+const rnrAttemptLabelOf = (limits) => {
+  const total = Number(limits?.total);
+  return Number.isFinite(total) && total >= 0 ? `RNR #${total + 1}` : null;
+};
+
+// "RNR #5 — Did not pick up" (prefix skipped if the agent already typed it).
+function remarkTextOf(form, remarkPrefix) {
+  const text = form.remarks.trim();
+  if (!remarkPrefix || text.startsWith(remarkPrefix)) return text;
+  return [remarkPrefix, text].filter(Boolean).join(' — ');
+}
+
 // ── Build clean submission payload ────────────────────────────────
 // API contract unchanged — only maps the visible fields into the
-// payload keys the backend already accepts.
-const buildPayload = (form, cfg) => ({
+// payload keys the backend already accepts. `remarkPrefix` (e.g. "RNR #5")
+// is prepended to the free-text remarks on the client only.
+const buildPayload = (form, cfg, { remarkPrefix = null } = {}) => ({
   catalog: 'agent', dispositionId: form.dispositionId, dispositionName: form.dispositionName,
   ...(cfg.priority ? { qualifyForCounselor: true, interestLevel: form.interestLevel } : {}),
   ...(cfg.schedule ? { callbackDate: form.callbackDate, callbackTime: form.callbackTime } : {}),
   ...(cfg.applicationContext && form.applicationId ? { applicationId: form.applicationId } : {}),
-  ...(form.remarks.trim() ? { remarks: form.remarks.trim() } : {}),
+  ...(remarkTextOf(form, remarkPrefix) ? { remarks: remarkTextOf(form, remarkPrefix) } : {}),
   ...(form.mentions.length ? { mentions: form.mentions } : {}),
 });
 
@@ -123,6 +147,11 @@ const DispositionForm = forwardRef(function DispositionForm({
   onSaveProfile,
   onDispositionChange,
   onFormStateChange,
+  // Agent workspace extras (off by default so other desks are unchanged):
+  heading = null,           // section heading above the disposition picker
+  afterFields = null,       // node rendered after the remarks (e.g. Hand off to counselor)
+  quickRemarks = false,     // preset remark chips
+  rnrAttemptLabel = false,  // show "RNR #N" and prepend it to the saved remark
   children,
 }, ref) {
   const { submitCall, lead, activeCall, callStatus, interactionVersion } = useAgent();
@@ -145,7 +174,7 @@ const DispositionForm = forwardRef(function DispositionForm({
   const noLead      = !lead;
   const coreDispositions = dispositions;
   const selectedDisp = dispositions.find(d => d.id === form.dispositionId) ?? null;
-  const cfg = selectedDisp ? { priority: form.qualifyForCounselor, schedule: !!selectedDisp.requiresCallback,
+  const cfg = selectedDisp ? { priority: form.qualifyForCounselor, schedule: !!selectedDisp.requiresCallback && !NEVER_REQUIRES_CALLBACK.has(selectedDisp.name),
     time: true, reason: false, remarksReq: false, applicationContext: !!selectedDisp.applicationContext } : null;
   const schedule = cfg?.schedule ? { icon: <CalendarMonthIcon sx={{ fontSize: 13 }} />,
     title: selectedDisp.code === 'CALL_BACK_REQUESTED' ? 'Schedule Callback' : 'Schedule Follow-up' } : null;
@@ -204,6 +233,7 @@ const DispositionForm = forwardRef(function DispositionForm({
   // RNR is also blocked once the 3-per-day limit is hit.
   const dispValid = Object.keys(validate(form, cfg, selectedDisp?.timezone)).length === 0;
   const isRnrBlocked = selectedDisp?.name === 'RNR' && !!rnrLimits?.isBlocked;
+  const rnrAttempt = rnrAttemptLabel && selectedDisp?.name === 'RNR' ? rnrAttemptLabelOf(rnrLimits) : null;
   const connectedEvidenceReady = selectedDisp?.code !== 'CONNECTED'
     || !CONNECTED_CALL_EVIDENCE_REQUIRED || !!activeCall?.id;
   const formReady = !!cfg && dispValid && (!profileRequired || profileComplete) && !isRnrBlocked
@@ -245,6 +275,7 @@ const DispositionForm = forwardRef(function DispositionForm({
     submittingRef.current = true;
     setSubmitting(true);
     let result;
+    let freshRnrLimits = null;
     try {
 
       // ── Gate 2.5: RNR retry rule (server is the source of truth;
@@ -252,6 +283,7 @@ const DispositionForm = forwardRef(function DispositionForm({
       if (selectedDisp?.name === 'RNR' && lead?._id) {
         try {
           const { data } = await client.get(`/interactions/rnr-limits?leadId=${lead._id}`);
+          freshRnrLimits = data.data ?? null;
           if (data.data?.isBlocked) {
               push(data.data.reason, 'danger', 4500);
             setRnrLimits(data.data);
@@ -266,7 +298,10 @@ const DispositionForm = forwardRef(function DispositionForm({
         if (!saved) return;
       }
 
-      const payload = buildPayload(form, cfg);
+      const remarkPrefix = rnrAttemptLabel && selectedDisp?.name === 'RNR'
+        ? rnrAttemptLabelOf(freshRnrLimits ?? rnrLimits)
+        : null;
+      const payload = buildPayload(form, cfg, { remarkPrefix });
       result = await submitCall(payload);
     } catch (error) {
       push(error.response?.data?.message || error.message || 'Could not save disposition', 'danger');
@@ -318,6 +353,17 @@ const DispositionForm = forwardRef(function DispositionForm({
     setForm((prev) => ({ ...prev, remarks: value, mentions: mentionIds }));
   };
 
+  // Preset chip fills the remarks field (appended if notes already exist,
+  // never duplicated). Existing @mentions are kept.
+  const addQuickRemark = (text) => {
+    setErrors((prev) => ({ ...prev, remarks: undefined }));
+    setForm((prev) => {
+      const current = prev.remarks.trim();
+      if (current.toLowerCase().includes(text.toLowerCase())) return prev;
+      return { ...prev, remarks: current ? `${current}; ${text}` : text };
+    });
+  };
+
   // ── Render ────────────────────────────────────────────────────
   return (
     <Box component="form" onSubmit={handleSubmit} noValidate sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -350,6 +396,10 @@ const DispositionForm = forwardRef(function DispositionForm({
           <Alert severity="warning" sx={{ py: 0.25, px: 1.25, mb: 1.25, fontSize: 12.5, '& .MuiAlert-icon': { fontSize: 16, py: 0.25 } }}>
             {optsError} — using cached values.
           </Alert>
+        )}
+
+        {heading && (
+          <FormSection icon={<PhoneCallbackIcon sx={{ fontSize: 13 }} />} title={heading} sx={{ mt: 0.25, mb: 1.25 }} />
         )}
 
         {/* ── Field: Disposition ─────────────────────────────────── */}
@@ -486,6 +536,14 @@ const DispositionForm = forwardRef(function DispositionForm({
             ) : rnrLimits ? (
               <Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+                  {rnrAttempt && (
+                    <Chip
+                      size="small"
+                      label={`Attempt ${rnrAttempt}`}
+                      title="This RNR's attempt number for this lead. It is added to the start of the saved remark."
+                      sx={{ height: 20, fontSize: 12, fontWeight: 700, color: 'text.primary', bgcolor: 'background.paper', border: 1, borderColor: 'divider' }}
+                    />
+                  )}
                   <Typography variant="caption" sx={{ fontWeight: 600 }}>
                     RNR {rnrLimits.usedToday} of {rnrLimits.maxPerDay} used today
                   </Typography>
@@ -520,6 +578,23 @@ const DispositionForm = forwardRef(function DispositionForm({
               optional={!cfg.remarksReq}
             />
 
+            {quickRemarks && (
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 1 }} role="group" aria-label="Quick remarks">
+                {QUICK_REMARKS.map((text) => (
+                  <Chip
+                    key={text}
+                    label={text}
+                    size="small"
+                    variant="outlined"
+                    clickable
+                    onClick={() => addQuickRemark(text)}
+                    disabled={noLead || submitting}
+                    sx={{ height: 26, fontSize: 12, fontWeight: 600, color: 'text.secondary', borderColor: 'divider', '&:hover': { borderColor: 'primary.main', color: 'primary.main' } }}
+                  />
+                ))}
+              </Box>
+            )}
+
             <MentionInput
               label={selectedDisp?.name === 'Drop Lead' ? 'Reason for Drop' : 'Remarks'}
               required={cfg.remarksReq}
@@ -536,8 +611,15 @@ const DispositionForm = forwardRef(function DispositionForm({
               minRows={3}
               size="medium"
             />
+            {rnrAttempt && (
+              <Typography sx={{ mt: 0.5, fontSize: 12, color: 'text.secondary', wordBreak: 'break-word' }}>
+                Saved as: <Box component="span" sx={{ fontWeight: 600, color: 'text.primary' }}>{remarkTextOf(form, rnrAttempt)}</Box>
+              </Typography>
+            )}
           </Box>
         )}
+
+        {afterFields}
 
         {children}
 

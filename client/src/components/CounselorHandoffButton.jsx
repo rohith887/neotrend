@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField } from '@mui/material';
+import SupportAgentIcon from '@mui/icons-material/SupportAgent';
+import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
 import client from '../api/client.js';
 import { useAgent, CALL_ACTIVE } from '../context/AgentContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
@@ -24,7 +26,17 @@ export default function CounselorHandoffButton() {
     finally { setBusy(false); }
   };
   return <>
-    <Button size="small" onClick={show} disabled={!lead || CALL_ACTIVE.has(callStatus)} sx={{ alignSelf: 'flex-start', m: 1 }}>Hand off to counselor</Button>
+    <Box sx={{ mt: 2, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
+      <SecondaryButton
+        size="small"
+        startIcon={<SupportAgentIcon sx={{ fontSize: 15 }} />}
+        onClick={show}
+        disabled={!lead || CALL_ACTIVE.has(callStatus)}
+        title={CALL_ACTIVE.has(callStatus) ? 'Available once the call has ended' : 'Assign a counselor to this student. You keep ownership as the Agent.'}
+      >
+        Hand off to counselor
+      </SecondaryButton>
+    </Box>
     <Dialog open={open} onClose={() => !busy && setOpen(false)} fullWidth maxWidth="xs">
       <DialogTitle>Hand off student to counselor</DialogTitle>
       <DialogContent>
