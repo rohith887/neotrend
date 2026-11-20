@@ -437,7 +437,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
   const notReachableTotal = notReachableQueue?.total ?? notReachableRows.length;
 
   return (
-    <Box sx={(t) => ({ height: '100%', minHeight: 0, overflowY: 'auto', p: '24px', display: 'flex', flexDirection: 'column', gap: '16px', bgcolor: darken(t.palette.background.default, t.palette.mode === 'dark' ? 0 : 0.025) })}>
+    <Box sx={(t) => ({ height: '100%', minHeight: 0, overflowY: 'auto', p: '16px 24px 24px', display: 'flex', flexDirection: 'column', gap: '16px', bgcolor: darken(t.palette.background.default, t.palette.mode === 'dark' ? 0 : 0.025) })}>
 
       {/* ── 1 · Compact top action bar ── */}
       {summaryError && (
@@ -534,7 +534,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
           gap: '16px',
           alignItems: 'stretch',
           flex: '0 0 auto',
-          height: 'clamp(420px, calc(100vh - 300px), 480px)',
+          height: 'clamp(420px, calc(100vh - 290px), 520px)',
           overflow: 'hidden',
         }}
         aria-label="Work queues and performance"
@@ -666,7 +666,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
 
         {/* ── Performance Summary ── */}
         <Box sx={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <PerformanceSummaryTable cohesive data={performance} loading={!performance} subtitle={null} tableMaxHeight={400} onCellClick={handlePerformanceCellClick} />
+          <PerformanceSummaryTable cohesive data={performance} loading={!performance} subtitle={null} tableMaxHeight={560} onCellClick={handlePerformanceCellClick} />
         </Box>
       </Box>
 

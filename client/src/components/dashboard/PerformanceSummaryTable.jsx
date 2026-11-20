@@ -199,15 +199,15 @@ const cellClickSx = {
 // five columns fit without a horizontal scrollbar.
 const TIGHT_BP = '@media (max-width:1439.95px)';
 const ComfortableSummaryTable = ({ data, maxHeight, onCellClick, tight = false }) => {
-  const cell = tight ? { ...baseCell, [TIGHT_BP]: { px: 0.75 } } : baseCell;
+  const cell = tight ? { ...baseCell, py: 0, [TIGHT_BP]: { px: 0.75 } } : baseCell;
   return (
   <TableContainer sx={{ height: '100%', minHeight: 0, maxHeight, overflowX: 'auto', overflowY: 'auto' }}>
     <Table size="small" stickyHeader sx={{ minWidth: 0, tableLayout: 'auto' }} aria-label="Performance summary">
       <TableHead>
         <TableRow>
-          <TableCell sx={{ ...cell, ...(tight ? { pl: 2, [TIGHT_BP]: { px: 0.75, pl: 2 } } : {}), fontWeight: 600, whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>Period</TableCell>
+          <TableCell sx={{ ...cell, ...(tight ? { py: '10px', pl: 2, [TIGHT_BP]: { px: 0.75, pl: 2 } } : {}), fontWeight: 600, whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>Period</TableCell>
           {METRICS.map((m) => (
-            <TableCell key={m.key} align="right" sx={{ ...cell, whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>
+            <TableCell key={m.key} align="right" sx={{ ...cell, ...(tight ? { py: '10px' } : {}), whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, justifyContent: 'flex-end' }}>
                 <Box
                   aria-hidden="true"
@@ -242,6 +242,7 @@ const ComfortableSummaryTable = ({ data, maxHeight, onCellClick, tight = false }
             <TableRow
               hover
               sx={{
+                ...(tight ? { height: 36 } : {}),
                 bgcolor: p.isToday ? 'primary.soft' : 'transparent',
                 ...(p.isToday && { '& > th, & > td': { borderLeft: '2px solid', borderLeftColor: 'primary.main' } }),
               }}
@@ -305,7 +306,7 @@ export default function PerformanceSummaryTable({ data = null, loading = false, 
       }
       sx={{ width: '100%', minWidth: 0, boxShadow: cohesive ? (t) => t.shadows[1] : 'none' }}
       headerSx={cohesive ? { height: 48, px: 2, py: 0, alignItems: 'center', borderBottom: 1, borderColor: 'divider' } : undefined}
-      contentSx={compact ? { p: 0 } : cohesive ? { p: 0, display: 'flex', flexDirection: 'column', minHeight: 0 } : undefined}
+      contentSx={compact ? { p: 0 } : cohesive ? { p: 0, pt: '12px', display: 'flex', flexDirection: 'column', minHeight: 0 } : undefined}
     >
       {loading ? (
         <SummarySkeleton />

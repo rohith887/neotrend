@@ -23,8 +23,8 @@ import { AppIconButton, FilterSelect, SearchField } from '../../ui/mui/index.js'
    sortOptions: [{ value, label, compare(a, b) }]
    ========================================================================== */
 
-const ROW_H = 48;
-const HEAD_H = 34;
+const ROW_H = 52;
+const HEAD_H = 40;
 const CELL_PX = 1.5;
 
 export function QueueResumeButton({ color, onClick, disabled, title = 'Open this lead in the Call Workspace' }) {
@@ -145,14 +145,14 @@ export default function QueueTable({
   return (
     <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {/* ── Search + sort ── */}
-      <Box sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1, px: 1.25, pt: '18px', pb: 0.75, borderBottom: 1, borderColor: 'divider' }}>
+      <Box sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1, px: 1.25, py: '12px', borderBottom: 1, borderColor: 'divider' }}>
         <SearchField
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search name or lead ID"
           aria-label={`Search ${ariaLabel}`}
           fullWidth={false}
-          sx={{ width: 240, maxWidth: '55%' }}
+          sx={{ width: 240, maxWidth: '55%', '& .MuiOutlinedInput-root': { height: 40 } }}
         />
         <Box sx={{ flex: 1 }} />
         <Box sx={{ width: 170 }}>
@@ -163,6 +163,7 @@ export default function QueueTable({
             options={sortOptions.map((s) => ({ label: s.label, value: s.value }))}
             aria-label={`Sort ${ariaLabel}`}
             fullWidth
+            sx={{ '& .MuiOutlinedInput-root': { height: 40 } }}
           />
         </Box>
       </Box>
@@ -219,7 +220,7 @@ export default function QueueTable({
 
       {/* ── Footer: count + paging (hidden when there is nothing to page through) ── */}
       {visible.length > 0 && (
-      <Box sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1, px: 1.25, py: 0.5, borderTop: 1, borderColor: 'divider' }}>
+      <Box sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1, px: 1.25, height: 44, borderTop: 1, borderColor: 'divider' }}>
         <Typography sx={{ fontSize: 12, fontWeight: 600, color: 'text.secondary' }}>
           {visible.length === 0 ? '0 leads' : `${from}–${to} of ${visible.length}`}
           {note && <Box component="span" sx={{ fontWeight: 400, color: 'text.disabled' }}>{`  ·  ${note}`}</Box>}
