@@ -47,6 +47,7 @@ const PRIMARY_BRAND_SX = {
   color: '#ffffff',
   boxShadow: 'none',
   '&:hover': { bgcolor: '#115e59', boxShadow: 'none' },
+  '&.Mui-disabled': { bgcolor: 'action.disabledBackground', color: 'action.disabled' },
 };
 
 const TONES = {
@@ -113,12 +114,10 @@ export default function NextBestActionCard({
   disabled = false,
   readyCount = null,
   onAction,
+  onFetchNext,
   onReturnToCall,
 }) {
   const variant = variantProp || resolveNextActionVariant(action, { callActive });
-  const accent = ACCENTS[variant];
-  const tone = TONES[accent.tone];
-
   // Live duration for the active-call variant — starts ticking the moment the
   // card sees a live call (mirrors the workspace's own timer behaviour).
   const [elapsedMs, setElapsedMs] = useState(0);
@@ -138,8 +137,17 @@ export default function NextBestActionCard({
   // A lead is already loaded in the workspace: the next step is to continue it, not to fetch another.
   const continueLead = !!student && !callActive && (variant === NBA_VARIANT.READY || variant === NBA_VARIANT.CLEAR);
 
+  // No lead loaded and no live call: the banner reports the real ready-to-call count, whatever the
+  // server's single "next best action" is (a callback or P1 lead stays visible in the queues below).
+  const countMode = !callActive && !continueLead && variant !== NBA_VARIANT.LOADING;
+  const readyN = Number(readyCount);
+  const noneReady = readyCount != null && !(readyN > 0);
+  const accent = countMode ? (noneReady ? ACCENTS[NBA_VARIANT.CLEAR] : ACCENTS[NBA_VARIANT.READY]) : ACCENTS[variant];
+  const tone = TONES[accent.tone];
+
   const ctaLabel =
-    continueLead ? 'Continue'
+    countMode ? 'Fetch Next'
+      : continueLead ? 'Continue'
       : variant === NBA_VARIANT.ACTIVE_CALL ? 'Return to Call'
       : variant === NBA_VARIANT.CALLBACK ? 'Resume'
       : variant === NBA_VARIANT.READY ? (action?.action === 'call' ? 'Call Now' : 'Fetch Next')
@@ -147,16 +155,18 @@ export default function NextBestActionCard({
       : '…';
 
   const ctaIcon =
-    continueLead ? <ArrowForwardIcon sx={{ fontSize: 15 }} />
+    countMode ? <BoltIcon sx={{ fontSize: 15 }} />
+      : continueLead ? <ArrowForwardIcon sx={{ fontSize: 15 }} />
       : variant === NBA_VARIANT.ACTIVE_CALL ? <ArrowBackIcon sx={{ fontSize: 15 }} />
       : variant === NBA_VARIANT.CALLBACK ? <CallReceivedIcon sx={{ fontSize: 15 }} />
       : variant === NBA_VARIANT.READY ? (action?.action === 'call' ? <CallMadeIcon sx={{ fontSize: 15 }} /> : <BoltIcon sx={{ fontSize: 15 }} />)
       : variant === NBA_VARIANT.CLEAR ? <LogoutIcon sx={{ fontSize: 15 }} />
       : undefined;
 
-  const handleCtaClick = (variant === NBA_VARIANT.ACTIVE_CALL || continueLead) ? onReturnToCall : onAction;
+  const handleCtaClick = countMode ? onFetchNext : (variant === NBA_VARIANT.ACTIVE_CALL || continueLead) ? onReturnToCall : onAction;
   const ctaDisabled =
-    (disabled && !continueLead) ||
+    (countMode && (disabled || noneReady || typeof onFetchNext !== 'function')) ||
+    (!countMode && disabled && !continueLead) ||
     variant === NBA_VARIANT.LOADING ||
     ((variant === NBA_VARIANT.ACTIVE_CALL || continueLead) && typeof onReturnToCall !== 'function');
 
@@ -180,6 +190,9 @@ export default function NextBestActionCard({
     title = `Continue with ${student.studentName || 'your current lead'}`;
     const detail = [countryOf(student), student.intake].filter(Boolean).join(' - ');
     if (detail) meta.push(<span key="d">{detail}</span>);
+  } else if (countMode) {
+    title = readyCount == null ? 'Leads ready to call' : noneReady ? 'No leads ready to call' : `${readyN} lead${readyN === 1 ? '' : 's'} ready to call`;
+    meta.push(<span key="d">{noneReady ? 'Nothing to fetch right now' : 'Start a fresh call'}</span>);
   } else switch (variant) {
     case NBA_VARIANT.ACTIVE_CALL:
       title = 'Continue current conversation';
@@ -221,7 +234,8 @@ export default function NextBestActionCard({
       break;
   }
 
-  const CtaButton = variant === NBA_VARIANT.CLEAR ? SecondaryButton : PrimaryButton;
+  const brandCta = countMode || variant !== NBA_VARIANT.CLEAR;
+  const CtaButton = brandCta ? PrimaryButton : SecondaryButton;
 
   return (
     <Card
@@ -285,7 +299,7 @@ export default function NextBestActionCard({
           )}
         </Box>
 
-        <Box sx={{ flexShrink: 0 }}>
+        <Box sx={{ flexShrink: 0 }} title={countMode && noneReady ? 'No leads are ready to call right now' : undefined}>
           <CtaButton
             size="small"
             startIcon={ctaIcon}
@@ -295,7 +309,7 @@ export default function NextBestActionCard({
               minHeight: 26,
               fontSize: 11.5,
               px: 1.25,
-              ...(variant !== NBA_VARIANT.CLEAR ? PRIMARY_BRAND_SX : undefined),
+              ...(brandCta ? PRIMARY_BRAND_SX : undefined),
             }}
           >
             {ctaLabel}

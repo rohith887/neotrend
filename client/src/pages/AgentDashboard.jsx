@@ -344,6 +344,12 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
     if (ok) onGoToWorkspace();
   }, [nextAction, fetchCall, onGoToWorkspace]);
 
+  // Fetch Next on the banner: always the next fresh ready lead, never a specific callback.
+  const fetchNextReady = useCallback(async () => {
+    const ok = await fetchCall();
+    if (ok) onGoToWorkspace();
+  }, [fetchCall, onGoToWorkspace]);
+
   const onBreak = availability === 'break';
   const callActive = CALL_ACTIVE.has(callStatus);
 
@@ -455,6 +461,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
           disabled={fetchingLead || restoringCall}
           readyCount={summary?.readyToCall}
           onAction={runNextAction}
+          onFetchNext={fetchNextReady}
           onReturnToCall={onGoToWorkspace}
         />
       </Box>
@@ -534,7 +541,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
           gap: '16px',
           alignItems: 'stretch',
           flex: '0 0 auto',
-          height: 'clamp(420px, calc(100vh - 290px), 520px)',
+          minHeight: 420, // height follows the Performance card's content; the queue card stretches to match
           overflow: 'hidden',
         }}
         aria-label="Work queues and performance"
@@ -666,7 +673,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
 
         {/* ── Performance Summary ── */}
         <Box sx={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <PerformanceSummaryTable cohesive data={performance} loading={!performance} subtitle={null} tableMaxHeight={560} onCellClick={handlePerformanceCellClick} />
+          <PerformanceSummaryTable cohesive data={performance} loading={!performance} subtitle={null} tableMaxHeight="none" onCellClick={handlePerformanceCellClick} />
         </Box>
       </Box>
 
