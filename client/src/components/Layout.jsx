@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, useMediaQuery } from '@mui/material';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Box, Typography, useMediaQuery } from '@mui/material';
+import { useLocation, useNavigate } from 'react-router-dom';
 import PhoneInTalkIcon from '@mui/icons-material/PhoneInTalk';
-import SpeedIcon from '@mui/icons-material/Speed';
 import TimerIcon from '@mui/icons-material/Timer';
 import CallMadeIcon from '@mui/icons-material/CallMade';
 import CallEndIcon from '@mui/icons-material/CallEnd';
@@ -18,6 +17,9 @@ import { useAgent, CALL_STATUS, CALL_ACTIVE, formatDuration } from '../context/A
 import { setNavigate } from '../api/navigation.js';
 import { rolesForNav } from './Sidebar.jsx';
 import GlossyActionButton from '../ui/mui/GlossyActionButton.jsx';
+import PrimaryButton from '../ui/mui/PrimaryButton.jsx';
+import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import StatusChip from '../ui/mui/StatusChip.jsx';
 import Sidebar from './Sidebar.jsx';
 import Header from './Header.jsx';
@@ -51,7 +53,6 @@ import AlertsPanel from './AlertsPanel.jsx';
 import UniversityManagement from './UniversityManagement.jsx';
 import SystemLogs from './SystemLogs.jsx';
 import SupervisorAlerts from './supervisor/SupervisorAlerts.jsx';
-import NotificationsIcon from '@mui/icons-material/Notifications';
 
 /* ── Shared refresh bridge: AgentDashboard registers its refresh fn here ── */
 export let agentRefreshHandler = null;
@@ -140,12 +141,8 @@ const VIEW_TO_AGENT_PATH = Object.fromEntries(Object.entries(AGENT_PATH_TO_VIEW)
 
 const ALLOWED_IDS = rolesForNav('supervisor').map((i) => i.id);
 
-const AGENT_VIEWS = [
-  { id: 'dashboard', label: 'Dashboard', color: '#800000', icon: <SpeedIcon sx={{ fontSize: 14 }} /> },
-  { id: 'workspace', label: 'Call Workspace', color: '#166534', icon: <PhoneInTalkIcon sx={{ fontSize: 14 }} /> },
-  { id: 'alerts', label: 'Alerts', color: '#DC2626', icon: <NotificationsIcon sx={{ fontSize: 14 }} /> },
-];
-const AGENT_IDS = AGENT_VIEWS.map((i) => i.id);
+// Agent views are routed (/agent/dashboard, /agent/workspace, /agent/alerts); the header has no tab nav.
+const AGENT_IDS = ['dashboard', 'workspace', 'alerts'];
 
 function getViewFromPath(pathname, role) {
   if (role === 'counselor') return COUNSELOR_PATH_TO_VIEW[pathname] || 'workspace';
@@ -558,6 +555,7 @@ export default function Layout() {
           agentView={view}
           agentNavigate={id => id === 'workspace' ? openCaller() : navigate(id)}
           agentWorkspaceLoading={restoringCall || fetchingLead}
+          agentLead={lead || callActive ? { name: lead?.studentName || 'Active call', timer: callStatus === CALL_STATUS.CONNECTED ? formatDuration(callElapsedMs) : null, live: callStatus === CALL_STATUS.CONNECTED } : null}
           onAgentRefresh={() => agentRefreshHandler?.()}
           agentBreak={{
             onBreak: availability === 'break',
@@ -577,7 +575,21 @@ export default function Layout() {
           {view === 'workspace' && !lead ? (
             restoringCall ? <Box role="status" sx={{ p: 3 }}>Restoring caller session…</Box> :
             callActive ? <Box role="status" sx={{ p: 3 }}>Call recovered. Student details are unavailable. End the active call before fetching another lead.</Box> :
-            <Navigate to="/agent/dashboard" replace />
+            <Box role="status" sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', gap: 1, p: 4 }}>
+              <PhoneInTalkIcon sx={{ fontSize: 36, color: 'text.disabled' }} />
+              <Typography sx={{ fontSize: 15, fontWeight: 700 }}>No lead loaded</Typography>
+              <Typography sx={{ fontSize: 13, color: 'text.secondary', maxWidth: 360 }}>
+                Fetch the next lead to start a call, or go back to the dashboard.
+              </Typography>
+              <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
+                <SecondaryButton size="small" startIcon={<ArrowBackIcon sx={{ fontSize: 15 }} />} onClick={() => navigate('dashboard')}>
+                  Back to dashboard
+                </SecondaryButton>
+                <PrimaryButton size="small" onClick={async () => { if (await fetchCall()) navigate('workspace'); }} disabled={!canFetchCall}>
+                  Fetch next lead
+                </PrimaryButton>
+              </Box>
+            </Box>
           ) : <AgentView
             callControls={stripCallControls}
             endControls={stripEndControls}

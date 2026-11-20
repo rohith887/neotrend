@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Avatar, Badge, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Divider, IconButton, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
-import { alpha, useTheme } from '@mui/material/styles';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
 import NotificationsIcon from '@mui/icons-material/Notifications';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import SpeedIcon from '@mui/icons-material/Speed';
 import PhoneInTalkIcon from '@mui/icons-material/PhoneInTalk';
 import PauseCircleIcon from '@mui/icons-material/PauseCircle';
 import PlayCircleIcon from '@mui/icons-material/PlayCircle';
@@ -19,22 +17,8 @@ import { checkLogout } from '../api/logoutGate.js';
 import StatusChip from '../ui/mui/StatusChip.jsx';
 import logo from '../assets/tasa-logo.png';
 
-// Agent shell nav — Dashboard / Call Workspace / Alerts. Kept as a small
-// local copy (icon + label + route id) rather than importing it from
-// Layout.jsx, which already imports Header.jsx — avoids a circular import
-// for three static entries.
-// Each item keeps its own identity color (the "precision" look from the old
-// pill nav) — applied only as a soft glossy tint on the active item, never a
-// solid permanent fill, so Alerts reads the same as the other two until it's
-// actually the active view. `color: null` means the theme's primary (teal).
-const AGENT_NAV = [
-  { id: 'dashboard', label: 'Dashboard', color: null, icon: <SpeedIcon sx={{ fontSize: 16 }} /> },
-  { id: 'workspace', label: 'Call Workspace', color: '#166534', icon: <PhoneInTalkIcon sx={{ fontSize: 16 }} /> },
-  { id: 'alerts', label: 'Alerts', color: '#DC2626', icon: <NotificationsIcon sx={{ fontSize: 16 }} /> },
-];
-
 // Compact header button, same look as Refresh. `amber` is used only for the on-break state.
-function HeaderButton({ icon, children, onClick, disabled, amber = false, ariaLabel, title }) {
+function HeaderButton({ icon, children, onClick, disabled, amber = false, active = false, ariaLabel, title }) {
   return (
     <Box
       component="button"
@@ -42,24 +26,26 @@ function HeaderButton({ icon, children, onClick, disabled, amber = false, ariaLa
       onClick={onClick}
       disabled={disabled}
       aria-label={ariaLabel}
+      aria-current={active ? 'page' : undefined}
       title={title}
       sx={{
         display: 'inline-flex',
         alignItems: 'center',
         gap: 0.5,
+        minWidth: 0,
         height: 30,
         boxSizing: 'border-box',
         px: '10px',
         borderRadius: '999px',
         border: 1,
-        borderColor: amber ? 'warning.border' : 'divider',
+        borderColor: amber ? 'warning.border' : active ? 'primary.main' : 'divider',
         fontFamily: 'inherit',
         fontSize: 12,
         fontWeight: 600,
         whiteSpace: 'nowrap',
         cursor: disabled ? 'default' : 'pointer',
-        color: amber ? 'warning.dark' : disabled ? 'text.disabled' : 'text.secondary',
-        bgcolor: amber ? 'warning.soft' : 'background.paper',
+        color: amber ? 'warning.dark' : active ? 'primary.main' : disabled ? 'text.disabled' : 'text.secondary',
+        bgcolor: amber ? 'warning.soft' : active ? 'primary.soft' : 'background.paper',
         transition: 'color 150ms ease, border-color 150ms ease',
         '&:hover:not(:disabled)': amber ? { borderColor: 'warning.main' } : { color: 'primary.main', borderColor: 'primary.main' },
         '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
@@ -71,10 +57,9 @@ function HeaderButton({ icon, children, onClick, disabled, amber = false, ariaLa
   );
 }
 
-export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinned, agentView, agentNavigate, agentWorkspaceLoading, onAgentRefresh, agentBreak = null }) {
+export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinned, agentView, agentNavigate, agentWorkspaceLoading, onAgentRefresh, agentBreak = null, agentLead = null }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const theme = useTheme();
 
   const name      = user ? [user.firstName, user.lastName].filter(Boolean).join(' ') || 'Supervisor' : 'Supervisor';
   const roleCode  = getRoleCode(user) || 'supervisor';
@@ -164,7 +149,7 @@ export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinne
             </IconButton>
           )}
 
-            <Box component={Link} to="/" aria-label="TASA CRM home" sx={{ display: 'flex', alignItems: 'center', gap: 1.25, textDecoration: 'none' }}>
+            <Box component={Link} to={isAgent ? '/agent/dashboard' : '/'} aria-label={isAgent ? 'TASA CRM, go to dashboard' : 'TASA CRM home'} sx={{ display: 'flex', alignItems: 'center', gap: 1.25, textDecoration: 'none' }}>
               <Box
                 component="img"
                 src={logo}
@@ -180,63 +165,26 @@ export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinne
             </Box>
         </Box>
 
-        {/* ── Agent nav — Dashboard / Call Workspace / Alerts, immediately
-           right of the logo. Each item keeps its own identity color (the
-           precise old pill look) as a soft glossy tint only while active —
-           inactive stays clean/subtle. Alerts is styled exactly like the
-           other two; it never turns permanently red on its own, only the
-           small badge signals unread count. ── */}
-        {isAgent && agentNavigate && (
-          <Box component="nav" aria-label="Agent views" sx={{ display: 'flex', alignItems: 'center', gap: 0.625, flexShrink: 0 }}>
-            {AGENT_NAV.map((item) => {
-              const active = agentView === item.id;
-              const color = item.color || theme.palette.primary.main;
-              return (
-                <Box
-                  component="button"
-                  type="button"
-                  key={item.id}
-                  onClick={() => agentNavigate(item.id)}
-                  disabled={item.id === 'workspace' && agentWorkspaceLoading}
-                  aria-busy={item.id === 'workspace' && agentWorkspaceLoading ? true : undefined}
-                  aria-current={active ? 'page' : undefined}
-                  sx={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 0.75,
-                    py: '6px',
-                    px: '12px',
-                    borderRadius: '999px',
-                    border: '1px solid',
-                    fontSize: 13,
-                    fontWeight: active ? 700 : 500,
-                    cursor: 'pointer',
-                    color: active ? color : 'text.secondary',
-                    background: active
-                      ? `linear-gradient(180deg, ${alpha(color, 0.16)}, ${alpha(color, 0.08)})`
-                      : 'transparent',
-                    borderColor: active ? alpha(color, 0.35) : 'transparent',
-                    boxShadow: active ? `inset 0 1px 0 ${alpha('#ffffff', 0.6)}, 0 1px 2px ${alpha(color, 0.15)}` : 'none',
-                    transition: 'color 120ms ease, border-color 120ms ease, background 120ms ease, box-shadow 120ms ease',
-                    '&:hover': {
-                      color,
-                      borderColor: alpha(color, active ? 0.35 : 0.2),
-                      background: active
-                        ? `linear-gradient(180deg, ${alpha(color, 0.16)}, ${alpha(color, 0.08)})`
-                        : alpha(color, 0.06),
-                    },
-                  }}
-                >
-                  {item.id === 'alerts' ? (
-                    <Badge badgeContent={unreadAlerts} color="error" overlap="circular" showZero={false} sx={{ '& .MuiBadge-badge': { fontSize: 9, height: 14, minWidth: 14 } }}>
-                      {item.icon}
-                    </Badge>
-                  ) : item.icon}
-                  {item.label}
-                </Box>
-              );
-            })}
-          </Box>
+        {/* ── Agent: "Current lead" shortcut to the Call Workspace. Shown only while a lead
+             is loaded or a call is active (name, plus the call timer once connected). ── */}
+        {isAgent && agentLead && agentNavigate && (
+          <HeaderButton
+            icon={<PhoneInTalkIcon sx={{ fontSize: 15, color: agentLead.live ? 'success.main' : 'inherit' }} />}
+            onClick={() => agentNavigate('workspace')}
+            disabled={agentWorkspaceLoading}
+            active={agentView === 'workspace'}
+            ariaLabel={`Current lead: ${agentLead.name}${agentLead.timer ? `, call time ${agentLead.timer}` : ''}. Open the Call Workspace`}
+            title="Open the Call Workspace for the current lead"
+          >
+            <Box component="span" sx={{ minWidth: 0, maxWidth: { xs: 200, xl: 260 }, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              Current lead: {agentLead.name}
+            </Box>
+            {agentLead.timer && (
+              <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: 'text.primary', flexShrink: 0 }}>
+                {agentLead.timer}
+              </Box>
+            )}
+          </HeaderButton>
         )}
 
         {/* ── Right: Live/Refresh (agent) + alerts bell (supervisor) + user profile menu.
@@ -302,14 +250,22 @@ export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinne
               </Box>}
             </Box>
           )}
-          {(isSupervisor || isCounselor) && (
+          {(isSupervisor || isCounselor || isAgent) && (
             <Tooltip title={unreadAlerts > 0 ? `${unreadAlerts} unread alert${unreadAlerts === 1 ? '' : 's'}` : 'Alerts'}>
               <IconButton
                 aria-label="Alerts"
-                onClick={() => navigate(isCounselor ? '/counselor/alerts' : '/alerts')}
-                sx={{ border: 1, borderColor: 'divider', bgcolor: 'background.paper', '&:hover': { borderColor: 'primary.main', color: 'primary.main' } }}
+                aria-current={isAgent && agentView === 'alerts' ? 'page' : undefined}
+                onClick={() => (isAgent ? (agentNavigate ? agentNavigate('alerts') : navigate('/agent/alerts')) : navigate(isCounselor ? '/counselor/alerts' : '/alerts'))}
+                sx={{
+                  border: 1,
+                  borderColor: isAgent && agentView === 'alerts' ? 'primary.main' : 'divider',
+                  bgcolor: isAgent && agentView === 'alerts' ? 'primary.soft' : 'background.paper',
+                  color: isAgent && agentView === 'alerts' ? 'primary.main' : undefined,
+                  ...(isAgent ? { width: 34, height: 34 } : {}),
+                  '&:hover': { borderColor: 'primary.main', color: 'primary.main' },
+                }}
               >
-                <Badge badgeContent={unreadAlerts} color="error" overlap="circular" showZero={false} sx={{ '& .MuiBadge-badge': { fontSize: 9, height: 15, minWidth: 15 } }}>
+                <Badge badgeContent={unreadAlerts} max={isAgent ? 9 : 99} color="error" overlap="circular" showZero={false} sx={{ '& .MuiBadge-badge': { fontSize: 9, height: 15, minWidth: 15 } }}>
                   <NotificationsIcon sx={{ fontSize: 18 }} />
                 </Badge>
               </IconButton>
