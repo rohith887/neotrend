@@ -259,6 +259,11 @@ export default function StudentProfileForm({
   editable = false,
   compact = false,
   hideHeader = false,
+  // Agent Call Workspace: show the tabbed form as soon as a lead is loaded and
+  // let the whole column scroll, with `beforePanel` (snapshot, script) between
+  // the header and the form. Off by default: other desks are unchanged.
+  alwaysShowForm = false,
+  beforePanel = null,
   onLeadUpdated,
 }) {
   const { countries, universities, loadingCountries, loadingUniversities } = useLookups('');
@@ -760,7 +765,8 @@ export default function StudentProfileForm({
   // clean info bar with never an empty placeholder. Supervisor / counselor
   // desks keep the existing disposition gating. The collapsed compact state
   // renders nothing below the header. Dropped leads never open the panel.
-  const panelVisible = (compact && dropped) ? false : (compact ? (showEditForm || profileFormVisible) : profileFormVisible);
+  const panelVisible = (compact && dropped) ? false : (compact ? (alwaysShowForm || showEditForm || profileFormVisible) : profileFormVisible);
+  const scrollAll = alwaysShowForm && compact;
 
   const renderStudentHeader = () => {
     const countryName = countries.find((c) => c.id === form?.countryPreferred)?.name;
@@ -882,16 +888,17 @@ export default function StudentProfileForm({
       component="form"
       onSubmit={handleSubmit}
       noValidate
-      sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', bgcolor: 'transparent', overflow: 'hidden' }}
+      sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', bgcolor: 'transparent', overflowX: 'hidden', overflowY: scrollAll ? 'auto' : 'hidden' }}
     >
 
       {!hideHeader && renderStudentHeader()}
+      {scrollAll && beforePanel}
 
       {(panelVisible && form && lead) && (
         <>
           {/* ── Tab bar — compact rounded "cute" pills, directly under the header.
                  Single non-wrapping row (horizontal scroll if it overflows) ── */}
-          <Box sx={{ flexShrink: 0, borderBottom: 1, borderColor: 'divider', bgcolor: 'grey.50', display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 0.75, px: 1.5, py: 0.75, overflowX: 'auto', overflowY: 'hidden', msOverflowStyle: 'none', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
+          <Box sx={{ flexShrink: 0, borderBottom: 1, borderColor: 'divider', bgcolor: 'grey.50', display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 0.75, px: 1.5, py: 0.75, overflowX: 'auto', overflowY: 'hidden', ...(scrollAll ? { position: 'sticky', top: 0, zIndex: 2 } : {}), msOverflowStyle: 'none', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
             {tabs.map((t) => {
               const active = activeTab === t.id;
               return (
@@ -945,7 +952,7 @@ export default function StudentProfileForm({
           </Box>
 
           {/* ── Active section (this is the only region that scrolls) ── */}
-          <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', mx: 1.5, px: 0.5, py: 1 }}>
+          <Box sx={{ ...(scrollAll ? { flex: '0 0 auto' } : { flex: 1, minHeight: 0, overflowY: 'auto' }), mx: 1.5, px: 0.5, py: 1 }}>
             {activeTab === 'personal' && renderPersonal()}
             {activeTab === 'academic' && renderAcademic()}
             {activeTab === 'preferences' && renderPreferences()}

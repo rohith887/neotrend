@@ -301,11 +301,10 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
     const assignedAgent = lead?.assignedTo
       ? [lead.assignedTo.firstName, lead.assignedTo.lastName].filter(Boolean).join(' ')
       : '';
-    // Agent right column: lead snapshot under the student header as soon as a
-    // lead is loaded. Hidden while the editable profile form is open
-    // ('Interested') and for dropped leads, whose details stay hidden.
+    // Agent right column: lead snapshot + call script above the editable
+    // profile form, as soon as a lead is loaded. Dropped leads keep the
+    // header-only view (their details stay hidden).
     const showSnapshot = isAgent && !isView && !!lead
-      && selectedDisposition !== 'Interested'
       && String(lead?.dropStatus || '') !== 'dropped';
 
     const dispositionName = (() => {
@@ -565,10 +564,8 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
 
               {/* ── Agent RIGHT — Student Information (~65%) ────── */}
               <Box component="section" sx={{ bgcolor: 'background.paper', minWidth: 0, minHeight: 0, maxHeight: { xs: '55vh', md: 'none' }, display: 'flex', flexDirection: 'column', overflowY: { xs: 'auto', md: 'hidden' } }}>
-                {/* Header + contact pills (unchanged). While the snapshot shows,
-                    the header only takes its own height and the snapshot fills
-                    the rest; the editable form ('Interested') takes the column. */}
-                <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: showSnapshot ? '0 0 auto' : 1 }}>
+                {/* One scrolling column: header + contact pills (unchanged), lead
+                    snapshot, call script, then the editable tabbed profile form. */}
                 <StudentProfileForm
                   lead={lead}
                   interactions={interactions}
@@ -580,22 +577,14 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
                   dispoState={dispoState}
                   readOnly={isView}
                   compact
+                  alwaysShowForm
+                  beforePanel={showSnapshot ? <LeadSnapshotPanel lead={lead} /> : null}
                   onLeadUpdated={(freshLead) => {
                     if (freshLead) updateLead(freshLead);
                     onLeadSaved?.(freshLead);
                     refetchLifecycle();
                   }}
                 />
-                </Box>
-                {showSnapshot && (
-                  <LeadSnapshotPanel
-                    lead={lead}
-                    interactions={interactions}
-                    lifecycleEvents={lifecycleData?.events ?? []}
-                    loadingHistory={loadingHistory}
-                    historyError={historyError}
-                  />
-                )}
               </Box>
             </>
           ) : (
