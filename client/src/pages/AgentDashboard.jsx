@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
+  Card,
   Chip,
   Skeleton,
   Tooltip,
@@ -43,24 +44,21 @@ import {
 // light tonal button that fills with that colour on row hover.
 const QUEUE_COLOR = { Callback: '#C2410C', RNR: '#475569', 'Not Reachable': '#7C3AED' };
 
-// KPI tone roles — theme tokens, so this page rides the app's actual palette
-// (and any future theme change) instead of a disconnected hardcoded set.
-const KPI_TONE = {
-  primary: { color: 'primary.main', tint: 'primary.soft' },     // Total Assigned
-  info:    { color: 'info.main',    tint: 'info.soft' },        // Ready to Call
-  warning: { color: 'warning.main', tint: 'warning.soft' },     // Pending Callbacks
-  danger:  { color: 'error.main',   tint: 'error.soft' },       // Hot Leads / P1
-  success: { color: 'success.main', tint: 'success.soft' },    // Qualified Leads
-  violet:  { color: 'secondary.main', tint: 'secondary.soft' }, // Ready for Registration
-  // No theme equivalent for this one — kept as a distinct 7th identity.
-  maroon:  { color: '#881337', tint: '#fdf2f8' },               // Dropped Leads
-  // RNR family — the dashboard's existing RNR identity (Callbacks & RNR
-  // badges, RNR Resume buttons) is slate #475569. RNRs uses it verbatim.
-  rnr:     { color: '#475569', tint: 'rgba(71, 85, 105, 0.10)' }, // RNRs
-  // Not Reachable is its OWN queue, so it gets its own identity (violet) rather
-  // than borrowing RNR's slate — the two must never read as the same thing.
-  notreachable: { color: '#7C3AED', tint: 'rgba(124, 58, 237, 0.10)' }, // Not Reachable
-  neutral: { color: 'text.secondary', tint: 'action.hover' },
+// KPI accent roles: the colour of a tile's thin left bar, shown only while the tile's value is
+// above 0. Theme tokens only (light and dark values come from the theme): Pending Callbacks orange,
+// Hot Leads red, Qualified green, Dropped the theme's dark red (maroon is not a theme colour),
+// everything else teal or slate. The icon circle is the same soft teal on every tile.
+const KPI_ACCENT = {
+  primary: 'primary.main',        // Total Assigned
+  info: 'primary.main',           // Ready to Call
+  warning: 'warning.main',        // Pending Callbacks
+  danger: 'error.main',           // Hot Leads / P1
+  success: 'success.main',        // Qualified Leads
+  violet: 'primary.main',         // Ready for Registration
+  maroon: 'error.dark',           // Dropped Leads
+  rnr: 'text.secondary',          // RNR 6+ (slate)
+  notreachable: 'text.secondary', // Not Reachable (slate)
+  neutral: 'text.secondary',
 };
 
 /* ── P1/P2/P3 priority chip — shared StatusChip, matching every other
@@ -460,59 +458,67 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
         <Box sx={KPI_TRACK_SX}>
           {KPI_DEFS.map((kpi) => {
             const value = summary?.[kpi.key] ?? 0;
-            const tone = KPI_TONE[kpi.tone];
+            const hasValue = !summaryLoading && Number(value) > 0;
+            const accent = KPI_ACCENT[kpi.tone] || 'text.secondary';
+            const active = assignedOpen && assignedKey === kpi.key; // the tile whose drawer is open
             return (
-              <Box
+              <Card
                 key={kpi.key}
+                component="div"
                 role="button"
                 tabIndex={0}
+                aria-pressed={active}
                 onClick={() => handleKpiClick(kpi)}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleKpiClick(kpi); } }}
                 title={kpi.hint ? `${kpi.hint}\nClick to open them in Assigned Leads.` : `Open ${kpi.label.toLowerCase()} in Assigned Leads`}
-                sx={{
+                sx={(theme) => ({
                   position: 'relative',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 0.75,
-                  px: 0.875,
-                  py: 0.75,
+                  gap: 1,
+                  px: 1.25,
+                  py: 1,
                   minWidth: 0,
-                  height: 60,
+                  height: 76,
                   cursor: 'pointer',
-                  bgcolor: 'background.paper',
-                  border: '1px solid',
-                  borderColor: 'divider',
-                  borderRadius: 1.25,
-                  transition: 'border-color 150ms ease, background-color 150ms ease',
-                  '&:hover': { bgcolor: 'action.hover', borderColor: 'text.disabled' },
-                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 0 },
-                }}
+                  bgcolor: active ? 'primary.soft' : 'background.paper',
+                  borderColor: active ? 'primary.main' : 'divider',
+                  transition: 'transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease, background-color 150ms ease',
+                  // A thin 3px accent on the left edge, only while there is something to work on.
+                  '&::before': hasValue
+                    ? { content: '""', position: 'absolute', left: 0, top: 12, bottom: 12, width: 3, borderRadius: '0 3px 3px 0', bgcolor: accent }
+                    : { content: 'none' },
+                  '&:hover': { transform: 'translateY(-1px)', boxShadow: theme.shadows[1], borderColor: 'primary.main' },
+                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+                })}
               >
                 <Box
                   aria-hidden="true"
                   sx={{
-                    width: 26,
-                    height: 26,
-                    borderRadius: '7px',
+                    width: 36,
+                    height: 36,
+                    borderRadius: '50%',
                     flexShrink: 0,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    bgcolor: tone.tint,
-                    color: tone.color,
+                    bgcolor: 'primary.soft',
+                    color: 'primary.main',
+                    opacity: hasValue ? 1 : 0.55,
+                    '& svg': { fontSize: 20 },
                   }}
                 >
                   {kpi.icon}
                 </Box>
                 <Box sx={{ minWidth: 0 }}>
-                  <Box sx={{ fontSize: 20, fontWeight: 700, lineHeight: 1.02, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
+                  <Box sx={{ fontSize: 28, fontWeight: 700, lineHeight: 1.1, color: hasValue ? 'text.primary' : 'text.disabled', fontVariantNumeric: 'tabular-nums' }}>
                     {summaryLoading ? '…' : value}
                   </Box>
-                  <Box sx={{ mt: 0.25, fontSize: 10.5, lineHeight: 1.15, fontWeight: 500, color: 'text.secondary', whiteSpace: 'normal' }}>
+                  <Box sx={{ mt: 0.25, fontSize: 13, lineHeight: 1.2, fontWeight: 500, color: 'text.secondary', whiteSpace: 'normal' }}>
                     {kpi.label}
                   </Box>
                 </Box>
-              </Box>
+              </Card>
             );
           })}
         </Box>
