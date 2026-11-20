@@ -65,6 +65,47 @@ const TOKENS = {
   },
 };
 
+/**
+ * KPI hue shades (Tailwind-style scale) for the dashboard KPI tiles. Light mode uses the 50 shade
+ * as the tile tint, 200 for the border, 600 for the solid icon badge and 700 / 800 for the number
+ * and label. Dark mode builds the tint and border from the 500 shade and uses 300 / 200 for text.
+ */
+const KPI_HUES = {
+  teal:    { 50: '#f0fdfa', 200: '#99f6e4', 300: '#5eead4', 500: '#14b8a6', 600: '#0d9488', 700: '#0f766e', 800: '#115e59' },
+  green:   { 50: '#f0fdf4', 200: '#bbf7d0', 300: '#86efac', 500: '#22c55e', 600: '#16a34a', 700: '#15803d', 800: '#166534' },
+  orange:  { 50: '#fff7ed', 200: '#fed7aa', 300: '#fdba74', 500: '#f97316', 600: '#ea580c', 700: '#c2410c', 800: '#9a3412' },
+  indigo:  { 50: '#eef2ff', 200: '#c7d2fe', 300: '#a5b4fc', 500: '#6366f1', 600: '#4f46e5', 700: '#4338ca', 800: '#3730a3' },
+  violet:  { 50: '#f5f3ff', 200: '#ddd6fe', 300: '#c4b5fd', 500: '#8b5cf6', 600: '#7c3aed', 700: '#6d28d9', 800: '#5b21b6' },
+  red:     { 50: '#fef2f2', 200: '#fecaca', 300: '#fca5a5', 500: '#ef4444', 600: '#dc2626', 700: '#b91c1c', 800: '#991b1b' },
+  emerald: { 50: '#ecfdf5', 200: '#a7f3d0', 300: '#6ee7b7', 500: '#10b981', 600: '#059669', 700: '#047857', 800: '#065f46' },
+  sky:     { 50: '#f0f9ff', 200: '#bae6fd', 300: '#7dd3fc', 500: '#0ea5e9', 600: '#0284c7', 700: '#0369a1', 800: '#075985' },
+  rose:    { 50: '#fff1f2', 200: '#fecdd3', 300: '#fda4af', 500: '#f43f5e', 600: '#e11d48', 700: '#be123c', 800: '#9f1239' },
+};
+
+// palette.kpi[hue] = { surface, border, solid, number, label, shadow }
+const buildKpiPalette = (mode, c) => Object.fromEntries(
+  Object.entries(KPI_HUES).map(([name, h]) => [
+    name,
+    mode === 'dark'
+      ? {
+          surface: `linear-gradient(135deg, ${alpha(h[500], 0.16)} 0%, ${c.surface} 100%)`,
+          border: alpha(h[500], 0.4),
+          solid: h[500],
+          number: h[300],
+          label: h[200],
+          shadow: alpha(h[500], 0.35),
+        }
+      : {
+          surface: `linear-gradient(135deg, ${h[50]} 0%, ${c.surface} 100%)`,
+          border: h[200],
+          solid: h[600],
+          number: h[700],
+          label: h[800],
+          shadow: alpha(h[500], 0.28),
+        },
+  ])
+);
+
 const SHADOWS = {
   xs: '0 1px 3px rgba(0, 0, 0, 0.06)',
   sm: '0 1px 4px rgba(0, 0, 0, 0.07)',
@@ -104,6 +145,7 @@ export function createAppTheme(mode = 'light') {
       text: { primary: c.text1, secondary: c.text2, disabled: c.text3 },
       divider: c.border,
       action: { hover: c.surface2, selected: c.primarySoft, disabled: c.text3 },
+      kpi: buildKpiPalette(mode, c),
     },
 
     shape: { borderRadius: 8 },

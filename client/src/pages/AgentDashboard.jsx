@@ -44,21 +44,18 @@ import {
 // light tonal button that fills with that colour on row hover.
 const QUEUE_COLOR = { Callback: '#C2410C', RNR: '#475569', 'Not Reachable': '#7C3AED' };
 
-// KPI accent roles: the colour of a tile's thin left bar, shown only while the tile's value is
-// above 0. Theme tokens only (light and dark values come from the theme): Pending Callbacks orange,
-// Hot Leads red, Qualified green, Dropped the theme's dark red (maroon is not a theme colour),
-// everything else teal or slate. The icon circle is the same soft teal on every tile.
-const KPI_ACCENT = {
-  primary: 'primary.main',        // Total Assigned
-  info: 'primary.main',           // Ready to Call
-  warning: 'warning.main',        // Pending Callbacks
-  danger: 'error.main',           // Hot Leads / P1
-  success: 'success.main',        // Qualified Leads
-  violet: 'primary.main',         // Ready for Registration
-  maroon: 'error.dark',           // Dropped Leads
-  rnr: 'text.secondary',          // RNR 6+ (slate)
-  notreachable: 'text.secondary', // Not Reachable (slate)
-  neutral: 'text.secondary',
+// KPI tile hue per tile (theme.palette.kpi[hue]: tinted surface, border, solid badge, number and
+// label shades, with dark-mode values). Colours live in the theme, not here.
+const KPI_HUE = {
+  totalAssignedLeads: 'teal',
+  readyToCall: 'green',
+  pendingCallbacks: 'orange',
+  rnrLeads: 'indigo',
+  notReachableLeads: 'violet',
+  p1Leads: 'red',
+  qualifiedLeads: 'emerald',
+  readyForRegistration: 'sky',
+  droppedLeads: 'rose',
 };
 
 /* ── P1/P2/P3 priority chip — shared StatusChip, matching every other
@@ -458,8 +455,8 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
         <Box sx={KPI_TRACK_SX}>
           {KPI_DEFS.map((kpi) => {
             const value = summary?.[kpi.key] ?? 0;
-            const hasValue = !summaryLoading && Number(value) > 0;
-            const accent = KPI_ACCENT[kpi.tone] || 'text.secondary';
+            const isZero = summaryLoading || !(Number(value) > 0);
+            const hue = KPI_HUE[kpi.key] || 'teal';
             const active = assignedOpen && assignedKey === kpi.key; // the tile whose drawer is open
             return (
               <Card
@@ -470,31 +467,36 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
                 aria-pressed={active}
                 onClick={() => handleKpiClick(kpi)}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleKpiClick(kpi); } }}
-                title={kpi.hint ? `${kpi.hint}\nClick to open them in Assigned Leads.` : `Open ${kpi.label.toLowerCase()} in Assigned Leads`}
-                sx={(theme) => ({
-                  position: 'relative',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 1,
-                  px: 1.25,
-                  py: 1,
-                  minWidth: 0,
-                  height: 76,
-                  cursor: 'pointer',
-                  bgcolor: active ? 'primary.soft' : 'background.paper',
-                  borderColor: active ? 'primary.main' : 'divider',
-                  transition: 'transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease, background-color 150ms ease',
-                  // A thin 3px accent on the left edge, only while there is something to work on.
-                  '&::before': hasValue
-                    ? { content: '""', position: 'absolute', left: 0, top: 12, bottom: 12, width: 3, borderRadius: '0 3px 3px 0', bgcolor: accent }
-                    : { content: 'none' },
-                  '&:hover': { transform: 'translateY(-1px)', boxShadow: theme.shadows[1], borderColor: 'primary.main' },
-                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
-                })}
+                title={`${kpi.label}${kpi.hint ? `\n${kpi.hint}` : ''}\nClick to open in Assigned Leads.`}
+                sx={(theme) => {
+                  const h = theme.palette.kpi[hue];
+                  return {
+                    position: 'relative',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 1.25,
+                    px: 1.25,
+                    py: 1,
+                    minWidth: 0,
+                    height: 80,
+                    cursor: 'pointer',
+                    background: h.surface,
+                    borderColor: h.border,
+                    boxShadow: 'none',
+                    transition: 'transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease',
+                    // Only the tile whose drawer is open gets the thin hue accent on its left edge.
+                    '&::before': active
+                      ? { content: '""', position: 'absolute', left: 0, top: 12, bottom: 12, width: 3, borderRadius: '0 3px 3px 0', backgroundColor: h.solid }
+                      : { content: 'none' },
+                    ...(active ? { borderColor: h.solid } : {}),
+                    '&:hover': { transform: 'translateY(-1px)', boxShadow: `0 4px 12px ${h.shadow}`, borderColor: h.solid },
+                    '&:focus-visible': { outline: '2px solid', outlineColor: h.solid, outlineOffset: 2 },
+                  };
+                }}
               >
                 <Box
                   aria-hidden="true"
-                  sx={{
+                  sx={(theme) => ({
                     width: 36,
                     height: 36,
                     borderRadius: '50%',
@@ -502,19 +504,20 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    bgcolor: 'primary.soft',
-                    color: 'primary.main',
-                    opacity: hasValue ? 1 : 0.55,
+                    bgcolor: theme.palette.kpi[hue].solid,
+                    color: 'common.white',
+                    opacity: isZero ? 0.7 : 1,
                     '& svg': { fontSize: 20 },
-                  }}
+                  })}
                 >
                   {kpi.icon}
                 </Box>
-                <Box sx={{ minWidth: 0 }}>
-                  <Box sx={{ fontSize: 28, fontWeight: 700, lineHeight: 1.1, color: hasValue ? 'text.primary' : 'text.disabled', fontVariantNumeric: 'tabular-nums' }}>
+                <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                  <Box sx={(theme) => ({ fontSize: 28, fontWeight: 700, lineHeight: 1.1, height: '1.1em', color: theme.palette.kpi[hue].number, opacity: isZero ? 0.75 : 1, fontVariantNumeric: 'tabular-nums' })}>
                     {summaryLoading ? '…' : value}
                   </Box>
-                  <Box sx={{ mt: 0.25, fontSize: 13, lineHeight: 1.2, fontWeight: 500, color: 'text.secondary', whiteSpace: 'normal' }}>
+                  {/* Fixed two-line label area on every tile, so the number sits at the same top position whether or not its label wraps. */}
+                  <Box sx={(theme) => ({ mt: 0.25, fontSize: 13, lineHeight: 1.2, fontWeight: 500, color: theme.palette.kpi[hue].label, whiteSpace: 'normal', minHeight: '2.4em' })}>
                     {kpi.label}
                   </Box>
                 </Box>

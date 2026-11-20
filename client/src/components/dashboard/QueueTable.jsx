@@ -170,9 +170,11 @@ export default function QueueTable({
       {/* ── Table ── */}
       <Box ref={areaRef} sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
         {visible.length === 0 ? (
-          <Typography sx={{ color: 'text.secondary', fontSize: 13, py: 4, textAlign: 'center', px: 2 }}>
-            {rows.length === 0 ? emptyText : 'No leads match your search.'}
-          </Typography>
+          <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', px: 2 }}>
+            <Typography sx={{ color: 'text.secondary', fontSize: 13, textAlign: 'center' }}>
+              {rows.length === 0 ? emptyText : 'No leads match your search.'}
+            </Typography>
+          </Box>
         ) : (
           <TableContainer sx={{ height: '100%', overflow: 'auto', scrollbarWidth: 'thin' }}>
             <Table stickyHeader aria-label={ariaLabel} sx={{ tableLayout: 'fixed' }}>
@@ -215,7 +217,8 @@ export default function QueueTable({
         )}
       </Box>
 
-      {/* ── Footer: count + paging ── */}
+      {/* ── Footer: count + paging (hidden when there is nothing to page through) ── */}
+      {visible.length > 0 && (
       <Box sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1, px: 1.25, py: 0.5, borderTop: 1, borderColor: 'divider' }}>
         <Typography sx={{ fontSize: 12, fontWeight: 600, color: 'text.secondary' }}>
           {visible.length === 0 ? '0 leads' : `${from}–${to} of ${visible.length}`}
@@ -230,6 +233,7 @@ export default function QueueTable({
           <ChevronRightIcon sx={{ fontSize: 18 }} />
         </AppIconButton>
       </Box>
+      )}
     </Box>
   );
 }
