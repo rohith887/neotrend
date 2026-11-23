@@ -9,8 +9,11 @@ const { errorHandler } = require('./middleware/errorHandler');
 const { rejectOperatorKeys } = require('./middleware/rejectOperatorKeys');
 const systemLogMiddleware = require('./middleware/systemLogMiddleware');
 const ApiError = require('./utils/ApiError');
+const { trustProxySetting } = require('./utils/trustProxy');
 
 const app = express();
+// Behind nginx: req.ip (and the public forms' rate limiter) use X-Forwarded-For. TRUST_PROXY; default 1 in production.
+app.set('trust proxy', trustProxySetting(process.env.TRUST_PROXY, config.nodeEnv));
 
 app.use(helmet());
 // CORS is path-aware: the public WhatsApp intake endpoints (POST /api/leads/whatsapp,
