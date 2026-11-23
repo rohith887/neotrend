@@ -8,6 +8,7 @@ const { protect } = require('../middleware/auth');
 const { allowPermissions } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
 const { callAssistFeedbackRules } = require('../validation/callAssist.validation');
+const { updateProfileRules, counselorNoteRules } = require('../validation/lead.validation');
 const upload = require('../middleware/upload');
 
 router.post('/whatsapp', controller.createWhatsappLead);
@@ -40,13 +41,13 @@ router.delete('/:id/shortlist/:universityId', protect, shortlistController.remov
 router.get('/:id/applications', protect, applicationController.listApplications);
 router.post('/:id/applications', protect, applicationController.createApplication);
 router.post('/', protect, controller.createLead);
-router.patch('/:id', protect, controller.updateProfile);
+router.patch('/:id', protect, updateProfileRules, validate, controller.updateProfile);
 router.get('/:id/tags', protect, controller.getLeadTags);
 router.post('/:id/tags', protect, controller.addLeadTag);
 router.delete('/:id/tags/:tagId', protect, controller.removeLeadTag);
 
 router.patch('/:id/counselor-status', protect, controller.updateCounselorStatus);
-router.post('/:id/counselor-notes', protect, controller.addCounselorNote);
+router.post('/:id/counselor-notes', protect, counselorNoteRules, validate, controller.addCounselorNote);
 router.get('/:id/counselor-notes', protect, controller.getCounselorNotes);
 
 module.exports = router;

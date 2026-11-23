@@ -281,7 +281,18 @@ const documentChecklistSchema = new mongoose.Schema(
 const leadSchema = new mongoose.Schema(
   {
     referenceId: { type: String, required: true, unique: true, index: true },
-    studentName: { type: String, required: true, trim: true, index: true },
+    // Max 200 characters, checked only when the name is new or changed: save() validates every loaded
+    // path, so a plain `maxlength` would block saving existing leads whose name is already longer.
+    studentName: {
+      type: String, required: true, trim: true, index: true,
+      validate: {
+        validator(value) {
+          if (typeof this?.isModified === 'function' && !this.isNew && !this.isModified('studentName')) return true;
+          return value == null || String(value).length <= 200;
+        },
+        message: 'Student name must be at most 200 characters',
+      },
+    },
     mobile: { type: String, required: true, trim: true, index: true },
     email: { type: String, trim: true, lowercase: true },
     countryPreferred: { type: mongoose.Schema.Types.ObjectId, ref: 'Country' },
