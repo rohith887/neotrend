@@ -87,15 +87,29 @@ export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinne
     const countUnread = isAgent
       ? () => fetchNotifications({ unread: 'true', limit: 500 }).then((rows) => rows.filter(isAgentAlert).length)
       : fetchUnreadNotificationCount;
+    // One request at a time: a tick is skipped while the previous one (and its automatic retries) is
+    // still running, and polling pauses while the tab is hidden (it refreshes when the tab returns).
+    let inFlight = false;
     const reload = () => {
+      if (inFlight) return;
+      inFlight = true;
       countUnread()
         .then((n) => { if (!cancelled) setUnreadAlerts(n); })
-        .catch(() => { /* the Alerts page is still reachable */ });
+        .catch(() => { /* the Alerts page is still reachable */ })
+        .finally(() => { inFlight = false; });
     };
+    const tick = () => { if (!document.hidden) reload(); };
+    const onVisible = () => { if (!document.hidden) reload(); };
     reload();
-    const id = window.setInterval(reload, 30000);
+    const id = window.setInterval(tick, 30000);
     window.addEventListener(ALERTS_CHANGED_EVENT, reload);
-    return () => { cancelled = true; window.clearInterval(id); window.removeEventListener(ALERTS_CHANGED_EVENT, reload); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+      window.removeEventListener(ALERTS_CHANGED_EVENT, reload);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [isSupervisor, isAgent, isCounselor]);
 
   const handleLogout = async () => {

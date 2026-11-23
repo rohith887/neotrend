@@ -320,7 +320,12 @@ export function AgentProvider({ children }) {
   // state (ringing → connected → ended) instead of guessing.
   const startStatusPolling = useCallback((callId) => {
     stopStatusPolling();
+    // One status request at a time: skip a tick while the previous one (and its automatic retries) is
+    // still running. Polling deliberately continues in a hidden tab: an agent can switch tabs mid-call.
+    let polling = false;
     statusPollRef.current = window.setInterval(async () => {
+      if (polling) return;
+      polling = true;
       try {
         const { callId: id, status } = await fetchCallStatus(callId);
         if (!activeCallRef.current || activeCallRef.current.id !== id) {
@@ -341,6 +346,8 @@ export function AgentProvider({ children }) {
         setActiveCallState((c) => (c && c.id === id ? { ...c, status } : c));
       } catch {
         // Transient polling error — keep polling; the next tick retries.
+      } finally {
+        polling = false;
       }
     }, 4000);
   }, [push, stopStatusPolling, setActiveCallState]);
