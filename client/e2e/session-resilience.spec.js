@@ -57,6 +57,8 @@ test('Retry recovers once the server answers again', async ({ page }) => {
 });
 
 test('writes are never auto-retried; reads are tried 3 times', async ({ page }) => {
+  // Imports the API client from /src, which only the dev server serves (a production build has no /src).
+  test.skip(process.env.E2E_PREVIEW === '1', 'dev server only: imports /src/api/client.js');
   const hits = await stubApi(page, {
     'POST /api/e2e-write': (r) => json(r, 500, { success: false }),
     'GET /api/e2e-read': (r) => json(r, 503, { success: false }),
