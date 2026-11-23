@@ -44,6 +44,9 @@ const listTasksRules = [
     .withMessage('Invalid status filter'),
   query('page').optional().isInt({ min: 1 }),
   query('pageSize').optional().isInt({ min: 1, max: 100 }),
+  // Both go straight into the Mongo filter in task.service listTasks.
+  query('assignedTo').optional({ values: 'falsy' }).isMongoId().withMessage('assignedTo must be a valid id'),
+  query('type').optional({ values: 'falsy' }).isIn(TASK_TYPES).withMessage(`type must be one of: ${TASK_TYPES.join(', ')}`),
 ];
 
 module.exports = { createTaskRules, updateTaskRules, listTasksRules };

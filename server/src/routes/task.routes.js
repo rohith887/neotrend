@@ -15,7 +15,7 @@ const controller = require('../controllers/task.controller');
 const { protect } = require('../middleware/auth');
 const { allowPermissions } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
-const { createTaskRules, updateTaskRules } = require('../validation/task.validation');
+const { createTaskRules, updateTaskRules, listTasksRules } = require('../validation/task.validation');
 
 // Self-service routes — no user:read gate, but scoped/enforced to the
 // caller's own tasks in the controller/service. Must be registered before
@@ -23,7 +23,7 @@ const { createTaskRules, updateTaskRules } = require('../validation/task.validat
 router.get('/mine',              protect, controller.listMine);
 router.patch('/mine/:id/status', protect, controller.updateMyStatus);
 
-router.get('/',        protect, allowPermissions('user:read'), controller.list);
+router.get('/',        protect, allowPermissions('user:read'), listTasksRules, validate, controller.list);
 router.post('/',       protect, allowPermissions('user:read'), createTaskRules, validate, controller.create);
 router.post('/sla/check', protect, allowPermissions('user:read'), controller.runSlaCheck);
 router.get('/:id',     protect, allowPermissions('user:read'), controller.getOne);
