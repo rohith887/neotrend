@@ -77,7 +77,7 @@ test('PATCH /api/leads/:id: exactly 200 characters (after trimming) is accepted'
 
 test('PATCH /api/leads/:id: a non-text studentName is rejected with 422', async () => {
   const id = await insertLead();
-  const res = await patchLead(id, { studentName: { $gt: '' } });
+  const res = await patchLead(id, { studentName: { first: 'A', last: 'B' } }); // ($-operator objects are stopped earlier by the global guard)
   assert.equal(res.status, 422);
   assert.equal(res.body.errors[0].field, 'studentName');
 });

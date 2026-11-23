@@ -6,6 +6,7 @@ const path = require('path');
 const config = require('./config');
 const routes = require('./routes');
 const { errorHandler } = require('./middleware/errorHandler');
+const { rejectOperatorKeys } = require('./middleware/rejectOperatorKeys');
 const systemLogMiddleware = require('./middleware/systemLogMiddleware');
 const ApiError = require('./utils/ApiError');
 
@@ -26,6 +27,8 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
+// No `$`-prefixed keys (Mongo operators) at any depth in body/query; bodies nested deeper than 20 -> 400.
+app.use(rejectOperatorKeys);
 
 if (config.nodeEnv !== 'test') app.use(morgan('dev'));
 
