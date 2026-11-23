@@ -14,6 +14,7 @@ import { useToast } from '../context/ToastContext.jsx';
 import { profileCompleteOf, REQUIRED_PROFILE_FIELDS } from '../utils/leadProfile.js';
 import MentionInput from './MentionInput.jsx';
 import SectionHeading from '../ui/SectionHeading.jsx';
+import { withSectionBoundary } from './ErrorBoundary.jsx';
 
 // The server supplies the ordered Agent catalog and its field requirements.
 // Qualification is an independent opt-in decision, never implied by an outcome.
@@ -601,4 +602,4 @@ const DispositionForm = forwardRef(function DispositionForm({
   );
 });
 
-export default DispositionForm;
+export default withSectionBoundary(DispositionForm);

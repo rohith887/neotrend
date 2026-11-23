@@ -25,6 +25,7 @@ import SectionHeading from '../ui/SectionHeading.jsx';
 import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import AppTabs from '../ui/mui/AppTabs.jsx';
+import { withSectionBoundary } from './ErrorBoundary.jsx';
 
 /* ==========================================================================
    STUDENT PROFILE — editable data-entry panel (center column).
@@ -240,7 +241,7 @@ function RevealPill({ label, value, onReveal }) {
 /* ==========================================================================
    Main component
    ========================================================================== */
-export default function StudentProfileForm({
+function StudentProfileForm({
   lead,
   interactions = [],
   form,
@@ -979,3 +980,5 @@ export default function StudentProfileForm({
     </Box>
   );
 }
+
+export default withSectionBoundary(StudentProfileForm);

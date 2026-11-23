@@ -7,6 +7,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { fetchCallAssistContext } from '../../api/leads.js';
 import { CALL_STATUS, useAgent } from '../../context/AgentContext.jsx';
 import SectionHeading from '../../ui/SectionHeading.jsx';
+import { withSectionBoundary } from '../ErrorBoundary.jsx';
 
 /* ==========================================================================
    CALL SCRIPT PANEL: Agent Call Workspace, right-hand side panel beside the
@@ -142,7 +143,7 @@ export function useCallScriptPanel() {
   return { open, setOpen, toggle };
 }
 
-export default function CallScriptPanel({ lead, open, onClose }) {
+function CallScriptPanel({ lead, open, onClose }) {
   // Always mounted so the script is fetched once per lead, not on every open.
   const script = useCallScript(lead?._id, open && !!lead);
   if (!lead || !open) return null;
@@ -176,3 +177,5 @@ export default function CallScriptPanel({ lead, open, onClose }) {
     </Box>
   );
 }
+
+export default withSectionBoundary(CallScriptPanel);

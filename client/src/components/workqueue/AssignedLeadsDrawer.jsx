@@ -28,6 +28,7 @@ import { fmtExact, timeAgo } from '../../utils/relativeTime.js';
 import { useCache, isAgentDashboardKey } from '../../context/CacheContext.jsx';
 import ReviveLeadButton from '../ReviveLeadButton.jsx';
 import StatusChip from '../../ui/mui/StatusChip.jsx';
+import { withSectionBoundary } from '../ErrorBoundary.jsx';
 import {
   AppIconButton,
   FilterSelect,
@@ -212,7 +213,7 @@ const PRESET_CONTEXT_LABEL = {
   'rnr6PlusLeads':        'RNR 6+ Leads',
 };
 
-export default function AssignedLeadsDrawer({ open, onClose, preset, onOpenLead, fetchingLead, onTotal }) {
+function AssignedLeadsDrawer({ open, onClose, preset, onOpenLead, fetchingLead, onTotal }) {
   const { invalidate } = useCache();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -724,3 +725,5 @@ export default function AssignedLeadsDrawer({ open, onClose, preset, onOpenLead,
     </Drawer>
   );
 }
+
+export default withSectionBoundary(AssignedLeadsDrawer, { drawer: true });

@@ -6,6 +6,7 @@ import { fetchReportDrilldown } from '../../api/dashboard.js';
 import { AppIconButton } from '../../ui/mui/index.js';
 import StatusChip from '../../ui/mui/StatusChip.jsx';
 import CloseIcon from '@mui/icons-material/Close';
+import { withSectionBoundary } from '../ErrorBoundary.jsx';
 
 /* ==========================================================================
    PERFORMANCE DRILLDOWN DRAWER — the actual interactions behind one
@@ -38,7 +39,7 @@ const DISPOSITION_TONE = {
 };
 const dispositionTone = (name) => DISPOSITION_TONE[name] || 'neutral';
 
-export default function PerformanceDrilldownDrawer({ open, onClose, periodLabel, metricLabel, period, metric, onOpenLead }) {
+function PerformanceDrilldownDrawer({ open, onClose, periodLabel, metricLabel, period, metric, onOpenLead }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -146,3 +147,5 @@ export default function PerformanceDrilldownDrawer({ open, onClose, periodLabel,
     </Drawer>
   );
 }
+
+export default withSectionBoundary(PerformanceDrilldownDrawer, { drawer: true });

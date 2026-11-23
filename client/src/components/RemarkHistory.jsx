@@ -6,6 +6,7 @@ import ForumIcon from '@mui/icons-material/Forum';
 import PersonIcon from '@mui/icons-material/Person';
 import { groupRnrRuns, runDateRange } from '../utils/rnrRuns.js';
 import SectionHeading from '../ui/SectionHeading.jsx';
+import { withSectionBoundary } from './ErrorBoundary.jsx';
 
 /* ── Small helpers (kept local; same data shape as ActivityPanel) ────── */
 
@@ -165,7 +166,7 @@ function RnrRunCard({ items, expanded, onToggle }) {
 }
 
 /* ── Remark History — compact chronological list (newest first) ─────── */
-export default function RemarkHistory({ interactions = [], maxHeight = 220, fill = false, scrollable = true }) {
+function RemarkHistory({ interactions = [], maxHeight = 220, fill = false, scrollable = true }) {
   const remarks = useMemo(() => {
     return [...(interactions || [])]
       .filter((it) => it.remarks && it.remarks.trim())
@@ -221,3 +222,5 @@ export default function RemarkHistory({ interactions = [], maxHeight = 220, fill
     </Box>
   );
 }
+
+export default withSectionBoundary(RemarkHistory);

@@ -1,8 +1,11 @@
-import { Component } from 'react';
+import { Component, forwardRef } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
-import { Box, Typography } from '@mui/material';
+import { Box, Drawer, Typography } from '@mui/material';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlineOutlined';
-import { PrimaryButton, SecondaryButton } from '../ui/mui/index.js';
+// Direct imports, not the ui/mui index: DataTable (in that index) imports this file, and the cycle
+// would leave `forwardRef` uninitialised when DataTable calls withSectionBoundary at load time.
+import PrimaryButton from '../ui/mui/PrimaryButton.jsx';
+import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -97,18 +100,34 @@ export default class ErrorBoundary extends Component {
 
   render() {
     if (this.state.error && this.props.scope === 'section') {
-      return <SectionFallback reference={this.state.reference} onRetry={() => this.setState({ error: null, reference: null })} />;
+      const fallback = <SectionFallback reference={this.state.reference} onRetry={() => this.setState({ error: null, reference: null })} />;
+      return this.props.wrapFallback ? this.props.wrapFallback(fallback) : fallback;
     }
     if (this.state.error) return <ErrorFallback scope={this.props.scope || 'route'} reference={this.state.reference} />;
     return this.props.children;
   }
 }
 
-/** Wraps a component so a render error inside it shows SectionFallback instead of taking down the page. */
-export function withSectionBoundary(WrappedComponent) {
-  function SectionBoundary(props) {
-    return <ErrorBoundary scope="section"><WrappedComponent {...props} /></ErrorBoundary>;
-  }
+/**
+ * Wraps a component so a render error inside it shows SectionFallback instead of taking down the page.
+ * Refs are passed through (e.g. DispositionForm's submit handle). `{ drawer: true }` is for right-hand
+ * drawers taking `open`/`onClose`: the message then shows inside a plain drawer, and closing it resets.
+ */
+export function withSectionBoundary(WrappedComponent, { drawer = false } = {}) {
+  const SectionBoundary = forwardRef(function SectionBoundary(props, ref) {
+    const wrapFallback = drawer
+      ? (node) => (
+        <Drawer anchor="right" open={!!props.open} onClose={props.onClose} slotProps={{ paper: { sx: { width: 420, maxWidth: '90vw' } } }}>
+          <Box sx={{ p: 2 }}>{node}</Box>
+        </Drawer>
+      )
+      : undefined;
+    return (
+      <ErrorBoundary scope="section" resetKey={drawer ? !!props.open : undefined} wrapFallback={wrapFallback}>
+        <WrappedComponent {...props} {...(ref ? { ref } : {})} />
+      </ErrorBoundary>
+    );
+  });
   SectionBoundary.displayName = `withSectionBoundary(${WrappedComponent.displayName || WrappedComponent.name || 'Component'})`;
   return SectionBoundary;
 }

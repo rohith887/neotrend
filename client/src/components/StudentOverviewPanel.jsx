@@ -16,6 +16,7 @@ import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
 import StatusChip from '../ui/mui/StatusChip.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { updateLeadLifecycle } from '../api/lifecycle.js';
+import { withSectionBoundary } from './ErrorBoundary.jsx';
 import {
   LIFECYCLE_ALL_STAGES,
   STAGE_LABELS,
@@ -181,7 +182,7 @@ function WorkflowDialog({ open, onClose, lead, onSaved }) {
 
 /* ── Main panel ─────────────────────────────────────────────────────────── */
 
-export default function StudentOverviewPanel({ lead, interactions = [], onLeadUpdated }) {
+function StudentOverviewPanel({ lead, interactions = [], onLeadUpdated }) {
   const { role } = useAuth();
   const [dialogOpen, setDialogOpen] = useState(false);
 
@@ -317,3 +318,5 @@ export default function StudentOverviewPanel({ lead, interactions = [], onLeadUp
     </Box>
   );
 }
+
+export default withSectionBoundary(StudentOverviewPanel);

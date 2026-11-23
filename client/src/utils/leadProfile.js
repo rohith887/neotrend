@@ -13,6 +13,8 @@
  * buildProfilePayload maps it back to the PATCH /leads/:id contract.
  */
 
+import { asArray } from './asArray.js';
+
 // Normalize a populated ref to its raw id string ('' when empty).
 const idOf = (v) => {
   if (v == null || v === '') return '';
@@ -21,13 +23,13 @@ const idOf = (v) => {
 
 export const fromLead = (lead) => {
   const countries = Array.from({ length: 3 }, (_, i) => {
-    const slot = (lead.preferredCountries ?? []).find((p) => p.order === i + 1)
-      ?? (lead.preferredCountries ?? [])[i];
+    const slot = asArray(lead.preferredCountries).find((p) => p.order === i + 1)
+      ?? asArray(lead.preferredCountries)[i];
     return { country: idOf(slot?.country) };
   });
   const universities = Array.from({ length: 3 }, (_, i) => {
-    const slot = (lead.preferredUniversities ?? []).find((p) => p.order === i + 1)
-      ?? (lead.preferredUniversities ?? [])[i];
+    const slot = asArray(lead.preferredUniversities).find((p) => p.order === i + 1)
+      ?? asArray(lead.preferredUniversities)[i];
     return { university: idOf(slot?.university) };
   });
 
