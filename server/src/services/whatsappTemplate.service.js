@@ -2,6 +2,7 @@ const Lead = require('../models/Lead');
 const Setting = require('../models/Setting');
 const Callback = require('../models/Callback');
 const ApiError = require('../utils/ApiError');
+const { logWarn } = require('../utils/logger');
 const config = require('../config');
 const { TEMPLATE_CATALOG, VARIABLE_DEFINITIONS } = require('../config/whatsappTemplates');
 
@@ -297,7 +298,8 @@ const mapProviderError = (res, body) => {
     case 405:
       return new ApiError(405, 'WhatsApp template API does not accept this method');
     default:
-      return new ApiError(502, `WhatsApp template API failure (HTTP ${res.status}): ${detail}`);
+      logWarn('whatsapp-template', 'template API failure', { status: res.status, detail }); // provider text stays in the server log
+      return new ApiError(502, `WhatsApp template API failure (HTTP ${res.status}). Please try again later.`);
   }
 };
 
@@ -329,7 +331,8 @@ const sendTemplateExternal = async ({ to, template, parameters = [] }) => {
       }),
     });
   } catch (err) {
-    throw new ApiError(502, `WhatsApp template API unreachable: ${err.message}`);
+    logWarn('whatsapp-template', 'template API unreachable', { detail: err.message });
+    throw new ApiError(502, 'WhatsApp template API is unreachable. Please try again later.');
   }
 
   let body = null;

@@ -1,5 +1,6 @@
 const config = require('../config');
 const ApiError = require('../utils/ApiError');
+const { logWarn } = require('../utils/logger');
 
 // Strip everything that is not a digit.
 const stripPhone = (phone) => String(phone || '').replace(/[^\d]/g, '');
@@ -36,7 +37,8 @@ const parseMetaError = async (res, body, fallback) => {
   const metaMessage = body?.error?.message
     || (body?.error && JSON.stringify(body.error))
     || fallback;
-  return new ApiError(502, `WhatsApp API error: ${metaMessage}`);
+  logWarn('whatsapp', 'Meta API error', { detail: metaMessage }); // provider text stays in the server log
+  return new ApiError(502, 'WhatsApp API returned an error. Please try again later.');
 };
 
 // Send a WhatsApp template message through the company WhatsApp Business number.
@@ -87,7 +89,8 @@ const sendTemplate = async ({ to, templateName, languageCode = 'en_US', paramete
       }),
     });
   } catch (err) {
-    throw new ApiError(502, `WhatsApp API unreachable: ${err.message}`);
+    logWarn('whatsapp', 'Meta API unreachable', { detail: err.message });
+    throw new ApiError(502, 'WhatsApp API is unreachable. Please try again later.');
   }
 
   let body = null;

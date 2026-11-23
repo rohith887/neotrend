@@ -30,7 +30,7 @@ export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 /* Transport-level failures (no response, timeout, 5xx, 429) get ONE consistent, friendly message. It is
    shown as a toast (throttled, so a polling screen cannot spam) and also set as `error.message`, so the many
    call sites that fall back to `err.message` show it instead of axios' "Request failed with status code 500".
-   Server messages in `response.data` are never rewritten here. 4xx validation/permission errors are untouched,
+   Server messages in `response.data` are kept; a 5xx only gets its "(Reference: id)" appended. 4xx errors are untouched,
    and requests sent with `skipErrorToast: true` stay silent. */
 const FRIENDLY = {
   network: "Can't reach the server. Check your connection and try again.",
@@ -64,6 +64,12 @@ const handleTransportError = (error, { toast = true } = {}) => {
     requestId: error.response?.headers?.['x-request-id'],
   });
   if (kind !== 'rate-limit') error.message = FRIENDLY[kind];
+  // A 5xx carries a requestId that matches the server log. The ~110 screens that show
+  // `response.data.message` then show "… (Reference: ab12cd34)" without each having to change.
+  const data = error.response?.data;
+  if (kind === 'server' && data && typeof data.message === 'string' && data.requestId && !data.message.includes(data.requestId)) {
+    data.message = `${data.message} (Reference: ${data.requestId})`;
+  }
   const now = Date.now();
   if (toast && apiErrorNotifier && !error.config?.skipErrorToast && now - (lastToastAt[kind] || 0) > TOAST_GAP_MS) {
     lastToastAt[kind] = now;

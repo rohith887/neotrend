@@ -1,4 +1,7 @@
 const ApiError = require('../utils/ApiError');
+const { logError } = require('../utils/logger');
+
+const GENERIC_5XX_MESSAGE = 'Something went wrong. Please try again.';
 
 // eslint-disable-next-line no-unused-vars
 const errorHandler = (err, req, res, next) => {
@@ -26,12 +29,15 @@ const errorHandler = (err, req, res, next) => {
 
   // HTTP responses NEVER carry a stack trace. The full stack is written to the
   // server-side log only — never echoed to clients, in any environment.
+  // Every 5xx is logged with a requestId that is also returned to the client. Deliberate (operational)
+  // ApiErrors keep their message; anything unexpected (TypeError, driver errors, unknown throws) gets a
+  // generic message so internals never reach the browser.
+  let requestId;
   if (statusCode >= 500) {
-    // eslint-disable-next-line no-console
-    console.error(`[http-error] ${statusCode} ${req.method} ${req.originalUrl} — ${error.message}`);
-    if (error.stack) {
-      // eslint-disable-next-line no-console
-      console.error(error.stack);
+    requestId = logError('http-error', error, { status: statusCode, method: req.method, path: String(req.originalUrl || '').split('?')[0] });
+    res.set('X-Request-Id', requestId);
+    if (!error.isOperational) {
+      return res.status(statusCode).json({ success: false, message: GENERIC_5XX_MESSAGE, requestId });
     }
   }
 
@@ -40,6 +46,7 @@ const errorHandler = (err, req, res, next) => {
     message: error.message || 'Internal Server Error',
   };
   if (error.errors) body.errors = error.errors;
+  if (requestId) body.requestId = requestId;
 
   return res.status(statusCode).json(body);
 };

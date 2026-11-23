@@ -1,5 +1,6 @@
 const config = require('../config');
 const ApiError = require('../utils/ApiError');
+const { logWarn } = require('../utils/logger');
 const callService = require('./call.service');
 const { buildClientFromConfig } = require('./ami.service');
 
@@ -238,7 +239,8 @@ const originateCall = async ({ callId, leadId, agentId, studentNumber, extension
 
   if (result.Response !== 'Success') {
     const reason = String(result.Message || result.Event || 'unknown error');
-    throw new ApiError(502, `The PBX rejected the call: ${reason}. Please try again.`);
+    logWarn('telephony', 'PBX rejected the originate', { reason }); // PBX text stays in the server log
+    throw new ApiError(502, 'The PBX rejected the call. Please try again.');
   }
 
   // Remember this action for OriginateResponse correlation. The ActionID now
@@ -298,7 +300,8 @@ const hangupCall = async ({ channel, providerCallId }) => {
     return { confirmed: false, absent: true };
   }
 
-  throw new ApiError(502, `Asterisk rejected the hang-up: ${msg || 'unknown error'}. The call is still live.`);
+  logWarn('telephony', 'Asterisk rejected the hang-up', { reason: msg || 'unknown error' }); // PBX text stays in the server log
+  throw new ApiError(502, 'Asterisk rejected the hang-up. The call is still live.');
 };
 
 /* ── AMI event handling / FSM ────────────────────────────────────────── */

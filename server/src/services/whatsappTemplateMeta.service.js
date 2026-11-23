@@ -1,5 +1,6 @@
 const config = require('../config');
 const ApiError = require('../utils/ApiError');
+const { logWarn } = require('../utils/logger');
 
 // ── Meta Graph API — WhatsApp template metadata retrieval ─────────────────
 // The GR Study Abroad provider stays the ONLY sender (send_template.php).
@@ -79,7 +80,8 @@ const graphGet = async ({ path, params = {} }) => {
       },
     });
   } catch (err) {
-    throw new ApiError(502, `Meta Graph API unreachable: ${err.message}`);
+    logWarn('whatsapp-meta', 'Graph API unreachable', { detail: err.message });
+    throw new ApiError(502, 'Meta Graph API is unreachable. Please try again later.');
   }
 
   let body = null;
