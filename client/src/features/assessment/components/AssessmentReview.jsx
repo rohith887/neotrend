@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Pencil, ShieldCheck, Flag, Circle } from 'lucide-react';
-import { ASSESSMENT_QUESTIONS } from '../../../../../shared/assessment/assessmentQuestions.js';
+import { ASSESSMENT_QUESTIONS } from '../../../shared/assessment/assessmentQuestions.js';
 import { ASSESSMENT_SECTIONS, answerEntries, questionIssue } from '../assessmentProgress.js';
 
 export default function AssessmentReview({ answers, onEdit, onUnflag, reviewFlags = [], error }) {

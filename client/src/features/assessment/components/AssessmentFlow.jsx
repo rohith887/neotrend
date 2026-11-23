@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { ASSESSMENT_QUESTIONS, QUESTION_FIELDS } from "../../../../../shared/assessment/assessmentQuestions.js";
+import { ASSESSMENT_QUESTIONS, QUESTION_FIELDS } from "../../../shared/assessment/assessmentQuestions.js";
 import { ASSESSMENT_SECTIONS, FLEXIBILITY_FIELDS, normalizeLegacyAnswers, questionIssue } from '../assessmentProgress.js';
 import AssessmentReview from './AssessmentReview.jsx';
 import { Drawer } from '@mui/material';

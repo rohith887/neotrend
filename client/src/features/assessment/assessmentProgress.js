@@ -1,4 +1,4 @@
-import { QUESTION_FIELDS } from '../../../../shared/assessment/assessmentQuestions.js';
+import { QUESTION_FIELDS } from '../../shared/assessment/assessmentQuestions.js';
 
 export const ASSESSMENT_SECTIONS = [
   { id: 'profile', title: 'Your background', tabTitle: 'Background', description: 'Profile and academic foundation', start: 0, end: 2 },

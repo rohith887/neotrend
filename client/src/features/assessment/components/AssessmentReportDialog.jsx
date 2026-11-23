@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Box, Button, Dialog, DialogContent, DialogTitle, IconButton, LinearProgress, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { ArrowUpRight, CheckCircle2, FileText, MessageSquare, ShieldCheck, Sparkles, X } from 'lucide-react';
-import { ASSESSMENT_QUESTIONS } from '../../../../../shared/assessment/assessmentQuestions.js';
+import { ASSESSMENT_QUESTIONS } from '../../../shared/assessment/assessmentQuestions.js';
 import { ASSESSMENT_SECTIONS, answerEntries } from '../assessmentProgress.js';
 
 const DIMENSIONS = {
