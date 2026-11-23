@@ -8,7 +8,7 @@ const { protect } = require('../middleware/auth');
 const { allowPermissions } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
 const { callAssistFeedbackRules } = require('../validation/callAssist.validation');
-const { updateProfileRules, counselorNoteRules } = require('../validation/lead.validation');
+const { updateProfileRules, counselorNoteRules, lifecycleRules, requireLifecycleField } = require('../validation/lead.validation');
 const upload = require('../middleware/upload');
 
 router.post('/whatsapp', controller.createWhatsappLead);
@@ -24,7 +24,7 @@ router.post('/export', protect, controller.exportReports);
 router.get('/:id', protect, controller.getLeadById);
 router.post('/:id/revive', protect, dropController.reviveLeadAction);
 router.get('/:id/lifecycle', protect, controller.getLeadLifecycle);
-router.patch('/:id/lifecycle', protect, controller.updateLeadLifecycle);
+router.patch('/:id/lifecycle', protect, lifecycleRules, validate, requireLifecycleField, controller.updateLeadLifecycle);
 router.get('/:id/call-assist', protect, callAssistController.getCallAssist);
 router.post(
   '/:id/call-assist/feedback',
