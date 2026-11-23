@@ -1,0 +1,74 @@
+# TASA CRM — nginx site for the PRODUCTION BUILD (static client + API proxy).
+# Replaces the current setup where nginx proxies everything to the Vite dev server on 127.0.0.1:5155.
+#
+# Placeholders are in CAPS — replace every one before use:
+#   SERVER_NAME              e.g. the CRM's public host name
+#   SSL_CERTIFICATE_PATH     keep the paths from the existing site file (certbot usually manages them)
+#   SSL_CERTIFICATE_KEY_PATH
+#   BACKEND_PORT             the Express API port (server/.env PORT; the code default is 5000)
+#
+# Deliberately NO Content-Security-Policy header here: helmet in the API sends its own on API responses,
+# and a CSP added here could block the softphone's wss://…grcti.com connection.
+
+server {
+    listen 80;
+    server_name SERVER_NAME;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name SERVER_NAME;
+
+    ssl_certificate     SSL_CERTIFICATE_PATH;
+    ssl_certificate_key SSL_CERTIFICATE_KEY_PATH;
+
+    # Built client (dist/). `current` is a symlink switched by deploy/deploy.sh.
+    root  /var/www/tasa-client/current;
+    index index.html;
+
+    # The app accepts uploads up to 10 MB; leave headroom for multipart overhead.
+    client_max_body_size 20m;
+
+    # Dev-server paths must never be served in production (this is what exposed /@fs/ before).
+    location ~ ^/(@fs|@vite|@id|node_modules|src)/ {
+        return 404;
+    }
+
+    # API -> Express.
+    location /api/ {
+        proxy_pass         http://127.0.0.1:BACKEND_PORT;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+
+    # Hashed build files (index-<hash>.js / .css / images): safe to cache for a year.
+    location /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    # Files copied from client/public keep their names (e.g. /assets/test.jpg, /fonts/*.ttf), so a
+    # replaced file would stay cached for a year under the rule above. Give them a short cache instead.
+    location = /assets/test.jpg {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=3600";
+    }
+    location /fonts/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=604800";
+    }
+
+    # The entry page must always be re-checked so a new release is picked up immediately.
+    location = /index.html {
+        add_header Cache-Control "no-cache";
+    }
+
+    # Client-side routes (/agent/dashboard, /leads/<id>, /student/assessment, ...) fall back to index.html.
+    location / {
+        try_files $uri /index.html;
+    }
+}
