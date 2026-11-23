@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Typography, useMediaQuery } from '@mui/material';
+import { Box, Drawer, Typography, useMediaQuery } from '@mui/material';
 import { useLocation, useNavigate } from 'react-router-dom';
 import PhoneInTalkIcon from '@mui/icons-material/PhoneInTalk';
 import TimerIcon from '@mui/icons-material/Timer';
@@ -70,6 +70,18 @@ const readDialerOpen = () => {
 };
 const writeDialerOpen = (open) => {
   try { localStorage.setItem(DIALER_OPEN_KEY, open ? '1' : '0'); } catch { /* noop */ }
+};
+
+/* ── Sidebar pinned state persistence (per role, this browser only) ── */
+const sidebarPinnedKey = (role) => `tasa:sidebarPinned:${role}`;
+const readSidebarPinned = (role) => {
+  try {
+    const value = localStorage.getItem(sidebarPinnedKey(role));
+    return value === null ? null : value === '1';
+  } catch { return null; }
+};
+const writeSidebarPinned = (role, pinned) => {
+  try { localStorage.setItem(sidebarPinnedKey(role), pinned ? '1' : '0'); } catch { /* noop */ }
 };
 
 /* ── View maps (view ID → component) ── */
@@ -177,7 +189,17 @@ export default function Layout() {
   }, [isCounselor, location.pathname, location.search, location.state]);
   const isWorkspaceRoute = isCounselor && location.pathname === '/counselor/workspace';
   const [manualCollapsed, setManualCollapsed] = useState(false);
-  const [sidebarPinned, setSidebarPinned] = useState(false);
+  // Counselors: pinned-open vs icon rail is remembered in this browser; with no stored choice it starts expanded.
+  const [sidebarPinned, setSidebarPinnedState] = useState(() => (isCounselor ? readSidebarPinned('counselor') ?? true : false));
+  const pinSidebar = (next) => {
+    setSidebarPinnedState(next);
+    if (isCounselor) writeSidebarPinned('counselor', next);
+  };
+  // Narrow screens get a drawer opened from the header instead of a forced narrow rail.
+  const isNarrow = useMediaQuery('(max-width:899.95px)', { noSsr: true });
+  const drawerMode = isCounselor && isNarrow;
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  useEffect(() => { setDrawerOpen(false); }, [location.pathname, location.search, drawerMode]);
   const [sidebarHovered, setSidebarHovered] = useState(false);
   const [sidebarKeyboardFocused, setSidebarKeyboardFocused] = useState(false);
   const supportsHover = useMediaQuery('(hover: hover) and (pointer: fine)');
@@ -201,8 +223,10 @@ export default function Layout() {
   const activeNavId = reportId || view;
 
   const handleToggleCollapse = () => {
-    if (isCounselor) {
-      setSidebarPinned(pinned => !pinned);
+    if (drawerMode) {
+      setDrawerOpen(open => !open);
+    } else if (isCounselor) {
+      pinSidebar(!sidebarPinned);
       setSidebarHovered(false);
       setSidebarKeyboardFocused(false);
     } else setManualCollapsed(previous => !previous);
