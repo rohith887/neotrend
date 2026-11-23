@@ -10,7 +10,9 @@
      - assessment assignments (GET /assessments/leads/:id)
    Stage states: completed | in-progress | available | locked | attention. */
 
-export const JOURNEY_ORDER = [
+import { isAssessmentEnabled } from '../../utils/featureFlags.js';
+
+const ALL_STAGES = [
   { id: 'counseling', label: 'Counseling' },
   { id: 'assessments', label: 'Assessments' },
   { id: 'registration', label: 'Registration' },
@@ -21,6 +23,8 @@ export const JOURNEY_ORDER = [
   { id: 'payments', label: 'Payments' },
   { id: 'visa', label: 'Visa' },
 ];
+// With the assessment feature switched off, the Assessments stage is not part of the journey.
+export const JOURNEY_ORDER = isAssessmentEnabled() ? ALL_STAGES : ALL_STAGES.filter((stage) => stage.id !== 'assessments');
 
 export const STATE_LABEL = {
   completed: 'Completed',

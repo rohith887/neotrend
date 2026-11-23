@@ -3,6 +3,11 @@ import { useAuth } from './context/AuthContext.jsx';
 import { AgentProvider } from './context/AgentContext.jsx';
 import SignIn from './pages/SignIn.jsx';
 import StudentAssessmentPage from './features/assessment/StudentAssessmentPage.jsx';
+import AssessmentUnavailable from './pages/AssessmentUnavailable.jsx';
+import { isAssessmentEnabled } from './utils/featureFlags.js';
+
+// Assessment feature off: the student link shows a "not available yet" page and calls no API.
+const studentAssessmentElement = isAssessmentEnabled() ? <StudentAssessmentPage /> : <AssessmentUnavailable />;
 import PublicReferralPage from './pages/PublicReferralPage.jsx';
 import PublicCommonReferralPage from './pages/PublicCommonReferralPage.jsx';
 import PublicQRReferralPage from './pages/PublicQRReferralPage.jsx';
@@ -32,7 +37,7 @@ export default function App() {
   if (!user) {
     return (
       <Routes>
-        <Route path="/student/assessment" element={<StudentAssessmentPage />} />
+        <Route path="/student/assessment" element={studentAssessmentElement} />
         <Route path="/refer" element={<PublicQRReferralPage />} />
         <Route path="/refer/emp/:userId" element={<PublicCommonReferralPage />} />
         <Route path="/refer/:referralCode" element={<PublicReferralPage />} />
@@ -48,7 +53,7 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/student/assessment" element={<StudentAssessmentPage />} />
+      <Route path="/student/assessment" element={studentAssessmentElement} />
       <Route path="/refer" element={<PublicQRReferralPage />} />
       <Route path="/refer/emp/:userId" element={<PublicCommonReferralPage />} />
       <Route path="/refer/:referralCode" element={<PublicReferralPage />} />

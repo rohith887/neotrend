@@ -2,6 +2,7 @@ import { Box, Button, Typography } from '@mui/material';
 import Surface, { SurfaceTitle } from './Surface.jsx';
 import StatusChip from '../../ui/mui/StatusChip.jsx';
 import { STATE_LABEL } from './journeyModel.js';
+import { isAssessmentEnabled } from '../../utils/featureFlags.js';
 
 /* Home's Counseling stage: everything a counselor wants to know while talking
    to the student, in one glance. It only reads. The counseling actions
@@ -64,7 +65,7 @@ export default function CounselingBrief({ lead, stages = [], interactions = [], 
         {registration && <Fact label="Registration" value={`${STATE_LABEL[registration.state]}${registration.state === 'locked' ? ` - ${registration.reason}` : registration.detail ? ` - ${registration.detail}` : ''}`} />}
       </Card>
 
-      <Card title="Assessment" action={onOpenStage && (
+      {isAssessmentEnabled() && <Card title="Assessment" action={onOpenStage && (
         <Button size="small" sx={{ textTransform: 'none', fontSize: 12, minWidth: 0, py: 0 }} onClick={() => onOpenStage('assessments')}>Open</Button>
       )}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
@@ -75,7 +76,7 @@ export default function CounselingBrief({ lead, stages = [], interactions = [], 
         {assessment?.action && assessment.state !== 'completed' && (
           <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>Next: {assessment.action}</Typography>
         )}
-      </Card>
+      </Card>}
 
       <Card title="Student snapshot">
         <Fact label="Education" value={TEXT(lead.highestEducation)} />

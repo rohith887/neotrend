@@ -19,6 +19,7 @@ import CounselingBrief from '../journey/CounselingBrief.jsx';
 import ConversationTimeline from '../journey/ConversationTimeline.jsx';
 import Surface from '../journey/Surface.jsx';
 import useStudentJourney from '../journey/useStudentJourney.jsx';
+import { isAssessmentEnabled } from '../../utils/featureFlags.js';
 
 /* ═══════════════════════════════════════════════════════════════════════
    HOME: THE CALL COCKPIT — /counselor/workspace after Fetch Student.
@@ -37,13 +38,15 @@ import useStudentJourney from '../journey/useStudentJourney.jsx';
    ═══════════════════════════════════════════════════════════════════════ */
 
 const HOME_READ_ONLY_STAGES = ['registration', 'universities', 'shortlist', 'applications', 'documents', 'payments', 'visa'];
-const HOME_STAGES = ['overview', 'counseling', 'assessments', 'history', ...HOME_READ_ONLY_STAGES];
-const HOME_TABS = [
+// Assessment feature off: drop its tab/stage (see utils/featureFlags.js).
+const withoutAssessments = (list, idOf) => (isAssessmentEnabled() ? list : list.filter((item) => idOf(item) !== 'assessments'));
+const HOME_STAGES = withoutAssessments(['overview', 'counseling', 'assessments', 'history', ...HOME_READ_ONLY_STAGES], (id) => id);
+const HOME_TABS = withoutAssessments([
   { value: 'counseling', label: 'Brief' },
   { value: 'assessments', label: 'Assessments' },
   { value: 'history', label: 'History' },
   { value: 'overview', label: 'Profile' },
-];
+], (tab) => tab.value);
 const DOCK_WIDTH = 380;
 
 export default function CounselorWorkspaceShell({ student, onBack, refreshStats, initialStage = null }) {
@@ -186,7 +189,7 @@ export default function CounselorWorkspaceShell({ student, onBack, refreshStats,
   const assessment = journey.stages.find((stage) => stage.id === 'assessments');
   const readiness = [
     { label: 'Calls logged', value: String(interactions.length) },
-    { label: 'Assessment', value: assessment?.detail || 'No assessment assigned' },
+    ...(isAssessmentEnabled() ? [{ label: 'Assessment', value: assessment?.detail || 'No assessment assigned' }] : []),
   ];
   const tabValue = HOME_TABS.some((tab) => tab.value === journeyTab) ? journeyTab : false;
   const dock = (

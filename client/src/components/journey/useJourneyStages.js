@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import client from '../../api/client.js';
 import { deriveJourney } from './journeyModel.js';
+import { isAssessmentEnabled } from '../../utils/featureFlags.js';
 
 /* Journey stages for one lead. Assessment state comes from the real assessment
    records (GET /assessments/leads/:id); if that request fails, the stage is
@@ -11,7 +12,7 @@ export default function useJourneyStages(lead, refreshKey) {
   const leadId = lead?._id ?? lead?.id;
   const [loaded, setLoaded] = useState({ leadId: null, list: null });
   useEffect(() => {
-    if (!leadId) return undefined;
+    if (!leadId || !isAssessmentEnabled()) return undefined; // feature off: no /assessments request
     let cancelled = false;
     client.get(`/assessments/leads/${leadId}`)
       .then(({ data }) => { if (!cancelled) setLoaded({ leadId, list: data?.data?.assignments ?? [] }); })

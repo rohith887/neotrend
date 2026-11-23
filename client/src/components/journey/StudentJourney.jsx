@@ -135,7 +135,7 @@ export default function StudentJourney({ stages, active = 'overview', onOpenStag
       </Box>
       {navButton(next, 1)}
       <Typography aria-live="polite" sx={{ flexShrink: 0, fontSize: 11, fontWeight: 700, color: 'text.secondary', display: { xs: 'none', lg: 'block' }, minWidth: 64, textAlign: 'right' }}>
-        {current ? `${current.index + 1} of 9` : `${done} of 9 done`}
+        {current ? `${current.index + 1} of ${stages.length}` : `${done} of ${stages.length} done`}
       </Typography>
     </Box>
   );

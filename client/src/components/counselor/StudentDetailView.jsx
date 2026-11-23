@@ -38,6 +38,7 @@ import SecondaryButton from '../../ui/mui/SecondaryButton.jsx';
 import AppDialog from '../../ui/mui/AppDialog.jsx';
 import MentionInput from '../MentionInput.jsx';
 import { STATE_LABEL } from '../journey/journeyModel.js';
+import { isAssessmentEnabled } from '../../utils/featureFlags.js';
 
 /* ═══════════════════════════════════════════════════════════════════════
    STUDENT DETAIL VIEW — the counselor's single source of truth for one
@@ -64,7 +65,7 @@ import { STATE_LABEL } from '../journey/journeyModel.js';
 
 const JOURNEY = [
   { id: 'counseling',   label: 'Counseling',   icon: <ForumIcon /> },
-  { id: 'assessments',  label: 'Assessments',  icon: <AssessmentIcon /> },
+  ...(isAssessmentEnabled() ? [{ id: 'assessments',  label: 'Assessments',  icon: <AssessmentIcon /> }] : []),
   { id: 'registration', label: 'Registration', icon: <HowToRegIcon /> },
   { id: 'universities', label: 'Universities', icon: <SchoolIcon /> },
   { id: 'shortlist',    label: 'Shortlist',    icon: <PlaylistAddCheckIcon /> },

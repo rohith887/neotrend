@@ -7,6 +7,7 @@ import ApplicationsStage from './ApplicationsStage.jsx';
 import DocumentsStage from './DocumentsStage.jsx';
 import { isStageReadOnly } from './StageNotices.jsx';
 import ReadOnlyStage from './ReadOnlyStage.jsx';
+import { isAssessmentEnabled } from '../../utils/featureFlags.js';
 
 /* The shortlist panel reports in-flight / unresolved application actions so the
    Applications stage can refuse to save over them. Held by the journey parent
@@ -43,7 +44,7 @@ export default function JourneyStage({ id, lead, apps, saveProfile, profileSavin
 function JourneyStageBody({ id, lead, apps, saveProfile, profileSaving, onLeadUpdated, onOpenStage, shortlistGuard, readOnly = false, onAssessmentsChanged }) {
   switch (id) {
     case 'assessments':
-      return <CounselorAssessments lead={lead} onChanged={onAssessmentsChanged} />;
+      return isAssessmentEnabled() ? <CounselorAssessments lead={lead} onChanged={onAssessmentsChanged} /> : null;
     case 'universities':
       return <UniversityFinderPanel lead={lead} readOnly={readOnly} />;
     case 'shortlist':
