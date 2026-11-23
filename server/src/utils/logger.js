@@ -11,7 +11,7 @@ const SCRUBBERS = [
   [/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, '[jwt]'],
   [/mongodb(\+srv)?:\/\/[^\s"'`]+/gi, 'mongodb://[redacted]'],
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]'],
-  [/\+?\d[\d\s().-]{7,}\d/g, '[number]'],
+  [/\+?\d[\d\s()-]{7,}\d/g, '[number]'], // no dots in the pattern, so IP addresses stay readable
 ];
 
 const scrub = (value) => {
