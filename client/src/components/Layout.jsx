@@ -49,6 +49,7 @@ import LeadManagement from './LeadManagement.jsx';
 import SupervisorWorkspace from './supervisor/SupervisorWorkspace.jsx';
 import ReferralManagement from './ReferralManagement.jsx';
 import AgentDashboard from '../pages/AgentDashboard.jsx';
+import ErrorBoundary from './ErrorBoundary.jsx';
 import AlertsPanel from './AlertsPanel.jsx';
 import UniversityManagement from './UniversityManagement.jsx';
 import SystemLogs from './SystemLogs.jsx';
@@ -572,6 +573,8 @@ export default function Layout() {
           <LeadStatusStrip endControls={stripEndControls} />
         </Box>}
         <Box component="main" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>
+          {/* A render error in the page shows a recovery screen here; the header stays alive and it resets on navigation. */}
+          <ErrorBoundary scope="route" resetKey={location.pathname}>
           {view === 'workspace' && !lead ? (
             restoringCall ? <Box role="status" sx={{ p: 3 }}>Restoring caller session…</Box> :
             callActive ? <Box role="status" sx={{ p: 3 }}>Call recovered. Student details are unavailable. End the active call before fetching another lead.</Box> :
@@ -602,6 +605,7 @@ export default function Layout() {
             }}
             onDismissAssist={() => setCallAssistNoteOpen(false)}
           />}
+          </ErrorBoundary>
         </Box>
         <BreakModal />
         <CallAssistPopup
@@ -683,6 +687,7 @@ export default function Layout() {
           <Sidebar {...sidebarProps} />
         )}
         <Box component="main" sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0, bgcolor: 'background.default' }}>
+          <ErrorBoundary scope="route" resetKey={location.pathname}>
             <Box sx={{
               flex: 1,
               minHeight: 0,
@@ -702,6 +707,7 @@ export default function Layout() {
                 <View key={JSON.stringify(routePayload)} onNavigate={navigate} routePayload={routePayload} reportId={reportId} />
               )}
             </Box>
+          </ErrorBoundary>
           <Footer />
         </Box>
       </Box>

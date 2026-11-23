@@ -9,6 +9,7 @@ import { CacheProvider } from './context/CacheContext.jsx';
 import { ThemeProvider, useTheme } from './context/ThemeContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
 import { createAppTheme } from './theme/muiTheme.js';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 
 /* MUI design foundation — keeps the Material UI theme in sync with the
    app's existing light/dark switch (custom ThemeContext below). Wrapping
@@ -45,7 +46,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ThemeProvider>
       <MuiThemeBridge>
-        <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        <ErrorBoundary scope="app">
+          <RouterProvider router={router} future={{ v7_startTransition: true }} />
+        </ErrorBoundary>
       </MuiThemeBridge>
     </ThemeProvider>
   </React.StrictMode>
