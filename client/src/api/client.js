@@ -2,6 +2,7 @@ import axios from 'axios';
 import { getToken, clearAuth } from './storage.js';
 import { getNavigate } from './navigation.js';
 import { logger } from '../utils/logger.js';
+import { setConnectionStatus } from './connectionStatus.js';
 
 // A request that has not answered after this long is abandoned instead of leaving a spinner forever.
 export const REQUEST_TIMEOUT_MS = 30000;
@@ -52,7 +53,7 @@ const classify = (error) => {
   return error.request || error.message === 'Network Error' ? 'network' : null;
 };
 
-const handleTransportError = (error) => {
+const handleTransportError = (error, { toast = true } = {}) => {
   const kind = classify(error);
   if (!kind) return;
   logger.warn('api-error', error, {
@@ -64,15 +65,31 @@ const handleTransportError = (error) => {
   });
   if (kind !== 'rate-limit') error.message = FRIENDLY[kind];
   const now = Date.now();
-  if (apiErrorNotifier && !error.config?.skipErrorToast && now - (lastToastAt[kind] || 0) > TOAST_GAP_MS) {
+  if (toast && apiErrorNotifier && !error.config?.skipErrorToast && now - (lastToastAt[kind] || 0) > TOAST_GAP_MS) {
     lastToastAt[kind] = now;
     apiErrorNotifier(FRIENDLY[kind]);
   }
 };
 
+/* Reads (GET) that fail on the network, time out or get a 5xx are retried automatically, 3 tries in all,
+   with backoff. Writes (POST/PUT/PATCH/DELETE: dispositions, call actions, ...) are NEVER retried here.
+   While retrying the ConnectionBanner shows "Reconnecting…"; if the last try fails it offers Retry instead
+   of a toast. A request can opt out with `noRetry: true`. */
+const RETRY_DELAYS_MS = [1000, 3000];
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+const isRetryableRead = (error, kind) =>
+  !!error.config
+  && String(error.config.method || 'get').toLowerCase() === 'get'
+  && !error.config.noRetry
+  && (kind === 'network' || kind === 'timeout' || kind === 'server');
+
 client.interceptors.response.use(
-  (res) => res,
-  (error) => {
+  (res) => {
+    setConnectionStatus('ok');
+    return res;
+  },
+  async (error) => {
     if (error.response && error.response.status === 401) {
       if (onUnauthorized) {
         onUnauthorized();
@@ -86,7 +103,24 @@ client.interceptors.response.use(
         }
       }
     }
-    else handleTransportError(error);
+    else {
+      const kind = classify(error);
+      if (isRetryableRead(error, kind)) {
+        const attempt = error.config.__retryAttempt || 0;
+        if (attempt < RETRY_DELAYS_MS.length && !error.config.signal?.aborted) {
+          error.config.__retryAttempt = attempt + 1;
+          setConnectionStatus('reconnecting');
+          await sleep(RETRY_DELAYS_MS[attempt]);
+          return client.request(error.config);
+        }
+        // Unreachable (network/timeout) vs reachable-but-failing (5xx): the banner words them differently.
+        setConnectionStatus(kind === 'server' ? 'degraded' : 'offline');
+        handleTransportError(error, { toast: false }); // the banner reports it, with Retry
+      } else {
+        if (error.response && kind !== 'server') setConnectionStatus('ok'); // the server answered
+        handleTransportError(error);
+      }
+    }
     return Promise.reject(error);
   }
 );

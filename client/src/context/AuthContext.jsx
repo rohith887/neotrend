@@ -42,10 +42,17 @@ export function AuthProvider({ children }) {
         setUserState(data.data);
         setUser(data.data);
       })
-      .catch(() => {
+      .catch((error) => {
         if (cancelled) return;
-        clearAuth();
-        setUserState(null);
+        // Only a real auth answer ends the session: 401 (token invalid/expired) or 403 (account or role
+        // deactivated; /auth/profile only passes the auth middleware). Offline, timeouts and 5xx keep the
+        // stored session so a backend blip does not throw everyone back to sign-in; the request has
+        // already been retried and the connection banner offers Retry.
+        const status = error?.response?.status;
+        if (status === 401 || status === 403) {
+          clearAuth();
+          setUserState(null);
+        }
       })
       .finally(() => {
         if (!cancelled) setInitializing(false);
