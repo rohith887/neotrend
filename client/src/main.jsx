@@ -10,6 +10,7 @@ import { ThemeProvider, useTheme } from './context/ThemeContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
 import { createAppTheme } from './theme/muiTheme.js';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
+import { installGlobalErrorHandlers } from './utils/globalErrorHandlers.js';
 
 /* MUI design foundation — keeps the Material UI theme in sync with the
    app's existing light/dark switch (custom ThemeContext below). Wrapping
@@ -41,6 +42,8 @@ const router = createBrowserRouter(
   [{ path: '*', element: <Root /> }],
   { future: { v7_relativeSplatPath: true } }
 );
+
+installGlobalErrorHandlers();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
