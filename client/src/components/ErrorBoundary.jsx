@@ -44,10 +44,30 @@ function ErrorFallback({ scope, reference }) {
   );
 }
 
+/** SectionFallback — compact in-place message for one card/table, so the rest of the page keeps working. */
+function SectionFallback({ reference, onRetry }) {
+  return (
+    <Box
+      role="alert"
+      sx={{
+        display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap',
+        p: 2, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper',
+      }}
+    >
+      <ErrorOutlineIcon sx={{ fontSize: 20, color: 'error.main' }} />
+      <Typography sx={{ fontSize: 13, color: 'text.secondary', flex: 1, minWidth: 200 }}>
+        This section couldn&apos;t be shown.{reference ? ` Reference ${reference}.` : ''}
+      </Typography>
+      <SecondaryButton size="small" onClick={onRetry}>Try again</SecondaryButton>
+    </Box>
+  );
+}
+
 /**
  * ErrorBoundary — catches render/lifecycle errors in its subtree.
- *   scope="app"   top-level: wraps the whole app.
- *   scope="route" per-route: wraps the page area so the header/shell stays alive.
+ *   scope="app"     top-level: wraps the whole app.
+ *   scope="route"   per-route: wraps the page area so the header/shell stays alive.
+ *   scope="section" one card/table: shows a compact message in its place; "Try again" re-renders it.
  * `resetKey` (e.g. the route path): when it changes the boundary clears itself and tries rendering again.
  */
 export default class ErrorBoundary extends Component {
@@ -76,7 +96,19 @@ export default class ErrorBoundary extends Component {
   }
 
   render() {
+    if (this.state.error && this.props.scope === 'section') {
+      return <SectionFallback reference={this.state.reference} onRetry={() => this.setState({ error: null, reference: null })} />;
+    }
     if (this.state.error) return <ErrorFallback scope={this.props.scope || 'route'} reference={this.state.reference} />;
     return this.props.children;
   }
+}
+
+/** Wraps a component so a render error inside it shows SectionFallback instead of taking down the page. */
+export function withSectionBoundary(WrappedComponent) {
+  function SectionBoundary(props) {
+    return <ErrorBoundary scope="section"><WrappedComponent {...props} /></ErrorBoundary>;
+  }
+  SectionBoundary.displayName = `withSectionBoundary(${WrappedComponent.displayName || WrappedComponent.name || 'Component'})`;
+  return SectionBoundary;
 }

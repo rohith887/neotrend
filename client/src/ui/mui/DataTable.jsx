@@ -13,6 +13,7 @@ import {
   Typography,
 } from '@mui/material';
 import AppIconButton from './AppIconButton.jsx';
+import { withSectionBoundary } from '../../components/ErrorBoundary.jsx';
 
 /* ==========================================================================
    DataTable — simple reusable MUI table with client-side sorting, pagination,
@@ -47,7 +48,7 @@ const displayValue = (row, col) => {
   return col.render ? col.render(v, row) : v ?? '—';
 };
 
-export default function DataTable({
+function DataTable({
   columns = [],
   data = [],
   loading = false,
@@ -382,3 +383,5 @@ export default function DataTable({
     </Box>
   );
 }
+
+export default withSectionBoundary(DataTable);

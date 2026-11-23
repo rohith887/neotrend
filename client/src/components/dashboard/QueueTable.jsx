@@ -5,6 +5,7 @@ import AutorenewIcon from '@mui/icons-material/Autorenew';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { AppIconButton, FilterSelect, SearchField } from '../../ui/mui/index.js';
+import { withSectionBoundary } from '../ErrorBoundary.jsx';
 
 /* ==========================================================================
    QueueTable: the one table behind the dashboard's Callbacks / RNRs / Not
@@ -96,7 +97,7 @@ export function QueueTabButton({ label, icon = null, color, count, active, onCli
   );
 }
 
-export default function QueueTable({
+function QueueTable({
   ariaLabel,
   columns,
   rows,
@@ -238,3 +239,5 @@ export default function QueueTable({
     </Box>
   );
 }
+
+export default withSectionBoundary(QueueTable);

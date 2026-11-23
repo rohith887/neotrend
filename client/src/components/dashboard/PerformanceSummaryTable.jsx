@@ -6,6 +6,7 @@ import HeadsetIcon from '@mui/icons-material/Headset';
 import LocalFireDepartmentIcon from '@mui/icons-material/LocalFireDepartment';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import { AppCard, SecondaryButton } from '../../ui/mui/index.js';
+import { withSectionBoundary } from '../ErrorBoundary.jsx';
 
 
 
@@ -289,7 +290,7 @@ const ComfortableSummaryTable = ({ data, maxHeight, onCellClick, tight = false }
 };
 
 
-export default function PerformanceSummaryTable({ data = null, loading = false, actions, tableMaxHeight = 400, filter = null, compact = false, onCellClick = null, cohesive = false, error = null, onRetry = null }) {
+function PerformanceSummaryTable({ data = null, loading = false, actions, tableMaxHeight = 400, filter = null, compact = false, onCellClick = null, cohesive = false, error = null, onRetry = null }) {
   const periodChip = compact && !loading && data ? (
     <Chip size="small" label={`${PERIODS.length} periods`} sx={{ height: 20, fontSize: 11 }} />
   ) : undefined;
@@ -349,3 +350,5 @@ export default function PerformanceSummaryTable({ data = null, loading = false, 
     </AppCard>
   );
 }
+
+export default withSectionBoundary(PerformanceSummaryTable);

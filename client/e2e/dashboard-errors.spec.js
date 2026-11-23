@@ -54,3 +54,15 @@ test('Next action 500: banner still shows the ready count', async ({ page }) => 
   await page.goto('/agent/dashboard');
   await expect(page.getByText('7 leads ready to call')).toBeVisible({ timeout: 15000 });
 });
+
+test('A render crash inside one table stays in that table; the rest of the dashboard keeps working', async ({ page }) => {
+  // An object where the UI expects text makes React throw while rendering the queue rows.
+  const broken = { overdue: [], dueNow: [], upcoming: [], today: [{ id: 'l1', studentName: { bad: true }, referenceId: { bad: true }, dueAt: { bad: true } }] };
+  await stubApi(page, { 'GET /api/agent/dashboard/callbacks': (r) => json(r, 200, { success: true, data: broken }) });
+  await page.goto('/agent/dashboard');
+  await expect(page.getByText("This section couldn't be shown.").first()).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('Something went wrong', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Total Assigned')).toBeVisible();
+  await expect(perfCard(page)).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/section-boundary.png` });
+});
