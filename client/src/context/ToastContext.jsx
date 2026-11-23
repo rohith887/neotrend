@@ -51,7 +51,8 @@ export function ToastProvider({ children }) {
   const push = useCallback(
     (message, tone = 'success', duration = 3200) => {
       const id = ++toastId;
-      setToasts((list) => [...list.slice(-4), { id, message, tone }]);
+      // An identical toast already on screen is not stacked again (e.g. a page and the API layer reporting the same failure).
+      setToasts((list) => (list.some((t) => t.message === message && t.tone === tone) ? list : [...list.slice(-4), { id, message, tone }]));
       const timer = window.setTimeout(() => dismiss(id), duration);
       timers.current.push(timer);
     },

@@ -10,6 +10,7 @@ import { ThemeProvider, useTheme } from './context/ThemeContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
 import { createAppTheme } from './theme/muiTheme.js';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
+import ApiErrorBridge from './components/ApiErrorBridge.jsx';
 import { installGlobalErrorHandlers } from './utils/globalErrorHandlers.js';
 
 /* MUI design foundation — keeps the Material UI theme in sync with the
@@ -31,6 +32,7 @@ function Root() {
     <AuthProvider>
       <CacheProvider>
         <ToastProvider>
+          <ApiErrorBridge />
           <App />
         </ToastProvider>
       </CacheProvider>

@@ -25,7 +25,7 @@ export const scrub = (value) => {
 // Path only: no query string, no hash.
 export const pathOf = (url) => scrub(String(url || '').split(/[?#]/)[0]);
 
-const ALLOWED_CONTEXT = ['source', 'route', 'componentStack', 'scope', 'status', 'method', 'url', 'kind', 'code'];
+const ALLOWED_CONTEXT = ['source', 'route', 'componentStack', 'scope', 'status', 'method', 'url', 'kind', 'code', 'requestId'];
 
 const cleanContext = (context = {}) => {
   const out = {};
