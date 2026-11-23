@@ -139,7 +139,8 @@ export default function NextBestActionCard({
 
   // No lead loaded and no live call: the banner reports the real ready-to-call count, whatever the
   // server's single "next best action" is (a callback or P1 lead stays visible in the queues below).
-  const countMode = !callActive && !continueLead && variant !== NBA_VARIANT.LOADING;
+  // (If the next-action request failed, variant stays LOADING; the ready count alone is still worth showing.)
+  const countMode = !callActive && !continueLead && (variant !== NBA_VARIANT.LOADING || readyCount != null);
   const readyN = Number(readyCount);
   const noneReady = readyCount != null && !(readyN > 0);
   const accent = countMode ? (noneReady ? ACCENTS[NBA_VARIANT.CLEAR] : ACCENTS[NBA_VARIANT.READY]) : ACCENTS[variant];

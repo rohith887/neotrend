@@ -270,11 +270,14 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
   const { data: rnrQueue, error: rnrError, refetch: refetchRnrQueue } = useCachedFetch('agent-dashboard-rnr-queue', fetchRnrQueueCb, { refetchInterval: 30000 });
   const { data: notReachableQueue, error: notReachableError, refetch: refetchNotReachableQueue } = useCachedFetch('agent-dashboard-not-reachable-queue', fetchNotReachableQueueCb, { refetchInterval: 30000 });
   const { data: readyLeads, refetch: refetchReady } = useCachedFetch('agent-dashboard-ready-to-call', fetchReadyToCallCb, { refetchInterval: 30000 });
-  const { data: performance, refetch: refetchPerformance } = useCachedFetch('agent-dashboard-report', fetchReportCb, { refetchInterval: 30000 });
+  const { data: performance, error: performanceError, refetch: refetchPerformance } = useCachedFetch('agent-dashboard-report', fetchReportCb, { refetchInterval: 30000 });
 
   const refresh = () => {
-    Promise.all([refetchSummary(), refetchNextAction(), refetchCallbacks(), refetchRnrQueue(), refetchNotReachableQueue(), refetchReady(), refetchPerformance()]).then(() =>
-      push('Dashboard refreshed', 'success')
+    // The refetchers reject when their request fails; without this catch the click ended in an unhandled
+    // rejection and no feedback. Each panel also shows its own error state.
+    Promise.all([refetchSummary(), refetchNextAction(), refetchCallbacks(), refetchRnrQueue(), refetchNotReachableQueue(), refetchReady(), refetchPerformance()]).then(
+      () => push('Dashboard refreshed', 'success'),
+      () => push('Could not refresh the dashboard. Please try again.', 'danger')
     );
   };
 
@@ -673,7 +676,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
 
         {/* ── Performance Summary ── */}
         <Box sx={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <PerformanceSummaryTable cohesive data={performance} loading={!performance} subtitle={null} tableMaxHeight="none" onCellClick={handlePerformanceCellClick} />
+          <PerformanceSummaryTable cohesive data={performance} loading={!performance && !performanceError} error={performance ? null : performanceError} onRetry={() => refetchPerformance().catch(() => {})} subtitle={null} tableMaxHeight="none" onCellClick={handlePerformanceCellClick} />
         </Box>
       </Box>
 

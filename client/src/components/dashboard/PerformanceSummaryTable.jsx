@@ -5,7 +5,7 @@ import ChecklistIcon from '@mui/icons-material/Checklist';
 import HeadsetIcon from '@mui/icons-material/Headset';
 import LocalFireDepartmentIcon from '@mui/icons-material/LocalFireDepartment';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
-import { AppCard } from '../../ui/mui/index.js';
+import { AppCard, SecondaryButton } from '../../ui/mui/index.js';
 
 
 
@@ -289,7 +289,7 @@ const ComfortableSummaryTable = ({ data, maxHeight, onCellClick, tight = false }
 };
 
 
-export default function PerformanceSummaryTable({ data = null, loading = false, actions, tableMaxHeight = 400, filter = null, compact = false, onCellClick = null, cohesive = false }) {
+export default function PerformanceSummaryTable({ data = null, loading = false, actions, tableMaxHeight = 400, filter = null, compact = false, onCellClick = null, cohesive = false, error = null, onRetry = null }) {
   const periodChip = compact && !loading && data ? (
     <Chip size="small" label={`${PERIODS.length} periods`} sx={{ height: 20, fontSize: 11 }} />
   ) : undefined;
@@ -310,6 +310,12 @@ export default function PerformanceSummaryTable({ data = null, loading = false, 
     >
       {loading ? (
         <SummarySkeleton />
+      ) : error && !data ? (
+        <Box role="alert" sx={{ textAlign: 'center', py: 3, px: 1.5 }}>
+          <Typography sx={{ fontSize: 13, color: 'error.main', fontWeight: 600 }}>Could not load your performance summary</Typography>
+          <Typography sx={{ mt: 0.25, fontSize: 12.5, color: 'text.secondary' }}>{error}</Typography>
+          {onRetry && <SecondaryButton size="small" onClick={onRetry} sx={{ mt: 1.25 }}>Retry</SecondaryButton>}
+        </Box>
       ) : !data ? (
         <Box sx={{ textAlign: 'center', py: 3, px: 1.5 }}>
           <Box
