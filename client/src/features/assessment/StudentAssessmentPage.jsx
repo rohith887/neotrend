@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Paper, Typography } from '@mui/material';
 import { CheckCircle2, Clock3, Pause, RefreshCw, ShieldCheck, ShieldAlert, CloudCheck, LoaderCircle } from 'lucide-react';
 import { AssessmentFlow } from './components/AssessmentFlow.jsx';
-import { ASSESSMENT_QUESTIONS } from '../../../../shared/assessment/assessmentQuestions.js';
+import { ASSESSMENT_QUESTIONS } from '../../shared/assessment/assessmentQuestions.js';
 import logo from '../../assets/gr3.png';
 import './assessment.css';
 
