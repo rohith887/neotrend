@@ -50,6 +50,29 @@ const shutdown = (signal) => {
   process.exit(0);
 };
 
+/* Process-level safety net: anything that escapes request handling (timers, event emitters, un-awaited
+   promises) is logged with an id instead of disappearing or killing the process silently.
+   EXIT_ON_UNCAUGHT=true (default off) exits with code 1 after logging, so a process manager (pm2) restarts
+   a clean process. Leave it off unless something is confirmed to restart the server. */
+const { logError } = require('./utils/logger');
+
+const EXIT_ON_UNCAUGHT = String(process.env.EXIT_ON_UNCAUGHT || '').trim().toLowerCase() === 'true';
+const exitAfterLogging = () => {
+  if (!EXIT_ON_UNCAUGHT) return;
+  // A short delay lets the log line reach pm2's log pipe before the process ends.
+  setTimeout(() => process.exit(1), 200);
+};
+
+process.on('unhandledRejection', (reason) => {
+  logError('unhandledRejection', reason, { requestId: reason && reason.requestId, exiting: EXIT_ON_UNCAUGHT });
+  exitAfterLogging();
+});
+
+process.on('uncaughtException', (err, origin) => {
+  logError('uncaughtException', err, { origin, requestId: err && err.requestId, exiting: EXIT_ON_UNCAUGHT });
+  exitAfterLogging();
+});
+
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 
