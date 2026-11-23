@@ -19,11 +19,17 @@ Nothing here deletes files. Old releases stay in `/var/www/tasa-client/releases/
 
 ## 1. Build (on your machine)
 
+Build from a **clean checkout of the exact commit you ship**, not from a working folder. A working folder
+builds whatever uncommitted changes it holds, including other people's work in progress.
+
 ```bash
-cd client
+git worktree add ../tasa-release COMMIT_OR_BRANCH     # a separate, clean folder; your working folder is untouched
+cd ../tasa-release/client
 npm ci
 npx vite build            # VITE_API_BASE_URL must NOT be set: the app then calls relative /api/...
 ```
+
+When the release is uploaded: `git worktree remove ../tasa-release` (run from your normal folder).
 
 Result: `client/dist/` (about 3.4 MB: `index.html`, `assets/`, `fonts/`). No sourcemaps are emitted.
 
