@@ -23,13 +23,17 @@ Build from a **clean checkout of the exact commit you ship**, not from a working
 builds whatever uncommitted changes it holds, including other people's work in progress.
 
 ```bash
-git worktree add ../tasa-release COMMIT_OR_BRANCH     # a separate, clean folder; your working folder is untouched
-cd ../tasa-release/client
+git worktree add --detach ../tasa-build COMMIT_OR_BRANCH   # a separate, clean folder; your working folder is untouched
+cd ../tasa-build/client
 npm ci
 npx vite build            # VITE_API_BASE_URL must NOT be set: the app then calls relative /api/...
+                          # VITE_ASSESSMENT_ENABLED must NOT be set until the server has the assessment API:
+                          # unset, every assessment entry point is hidden and /student/assessment says "not available yet"
+tar -czf ../../release-RELEASE.tar.gz -C dist .              # optional: one file to upload
+sha256sum ../../release-RELEASE.tar.gz                       # note it; compare on the server
 ```
 
-When the release is uploaded: `git worktree remove ../tasa-release` (run from your normal folder).
+When the release is uploaded: `git worktree remove ../tasa-build` (run from your normal folder).
 
 Result: `client/dist/` (about 3.4 MB: `index.html`, `assets/`, `fonts/`). No sourcemaps are emitted.
 
@@ -46,6 +50,13 @@ ssh SERVER 'sudo mkdir -p /var/www/tasa-client/releases/RELEASE && sudo chown $U
 scp -r client/dist/* SERVER:/var/www/tasa-client/releases/RELEASE/
 scp deploy/deploy.sh deploy/rollback.sh SERVER:/var/www/tasa-client/
 ssh SERVER 'chmod +x /var/www/tasa-client/*.sh'
+```
+
+Or, with the tarball from step 1 (check the sha256 first; it must match the one you noted):
+
+```bash
+scp release-RELEASE.tar.gz SERVER:/tmp/
+ssh SERVER 'sha256sum /tmp/release-RELEASE.tar.gz && tar -xzf /tmp/release-RELEASE.tar.gz -C /var/www/tasa-client/releases/RELEASE'
 ```
 
 nginx must be able to read the folder (`sudo chmod -R a+rX /var/www/tasa-client/releases/RELEASE` if needed).
