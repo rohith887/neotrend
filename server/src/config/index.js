@@ -19,6 +19,22 @@ const FREEPBX_PROVISIONING_TOKEN = (process.env.FREEPBX_PROVISIONING_TOKEN || ''
 const OTP_CODE = (process.env.OTP_CODE || process.env.DEV_OTP || '').trim();
 const OTP_ENABLED = hasValue(OTP_CODE);
 
+// JWT_SECRET check (warning only; token behaviour is unchanged). When JWT_SECRET is unset the code
+// falls back to the built-in value below, which is visible in this source file (and is also the
+// placeholder in .env.example), so anyone who has seen the code could sign valid login tokens.
+const JWT_SECRET_FALLBACK = 'change-me-super-secret-tasa-crm';
+if (!hasValue(process.env.JWT_SECRET) || process.env.JWT_SECRET.trim() === JWT_SECRET_FALLBACK) {
+  // eslint-disable-next-line no-console
+  console.warn([
+    '',
+    '!!! [SECURITY] JWT_SECRET is ' + (hasValue(process.env.JWT_SECRET) ? 'set to the public placeholder value' : 'NOT set') + '.',
+    '!!! Login tokens are signed with a secret that is visible in the source code, so anyone who has seen',
+    '!!! it can forge a token for any user, including supervisors. Set a long random JWT_SECRET in the',
+    '!!! server environment (.env) and restart. Existing sessions will then need to sign in again.',
+    '',
+  ].join('\n'));
+}
+
 module.exports = {
   port: parseInt(process.env.PORT, 10) || 5000,
   nodeEnv: process.env.NODE_ENV || 'development',
