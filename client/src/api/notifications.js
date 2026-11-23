@@ -1,7 +1,8 @@
 import client from './client.js';
+import { asArray } from '../utils/asArray.js';
 
 export const fetchNotifications = (params) =>
-  client.get('/notifications', { params }).then(({ data }) => data.data ?? []);
+  client.get('/notifications', { params }).then(({ data }) => asArray(data.data));
 
 export const fetchUnreadNotificationCount = () =>
   client.get('/notifications/unread').then(({ data }) => data.data?.count ?? 0);

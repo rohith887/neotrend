@@ -24,6 +24,7 @@ import SearchField from '../ui/mui/SearchField.jsx';
 import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { fetchSystemLogs, fetchSystemLogMeta, downloadSystemLogs } from '../api/systemLogs.js';
+import { asArray } from '../utils/asArray.js';
 
 /* ==========================================================================
    System Logs — compact audit console of important Agent/Counselor actions
@@ -414,7 +415,7 @@ export default function SystemLogs() {
     setError(null);
     try {
       const body = await fetchSystemLogs(buildParams());
-      setLogs(body?.data ?? []);
+      setLogs(asArray(body?.data));
       setPager(body?.meta?.total != null ? { total: body.meta.total, totalPages: body.meta.totalPages ?? 1 } : { total: 0, totalPages: 1 });
       setCounts(body?.meta?.counts ?? {});
     } catch (err) {

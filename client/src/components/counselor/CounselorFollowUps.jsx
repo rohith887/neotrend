@@ -10,6 +10,7 @@ import KpiStrip from '../../ui/KpiStrip.jsx';
 import { AppCard, AppTabs, SearchField } from '../../ui/mui/index.js';
 import { useCachedFetch } from '../../context/CacheContext.jsx';
 import { fetchCallbacks } from '../../api/dashboard.js';
+import { asArray } from '../../utils/asArray.js';
 
 const TABS = [
   { id: 'overdue', label: 'Overdue', icon: <AlarmIcon sx={{ fontSize: 15 }} /> },
@@ -76,7 +77,8 @@ export default function CounselorFollowUps({ onNavigate, routePayload }) {
   }, []);
 
   const { data, error, loading } = useCachedFetch('counselor-followups', fetcher, { refetchInterval: 30000 });
-  const callbacks = data ?? DEFAULT_CALLBACKS;
+  const raw = data && typeof data === 'object' ? data : {};
+  const callbacks = { ...DEFAULT_CALLBACKS, ...raw, dueNow: asArray(raw.dueNow), overdue: asArray(raw.overdue), today: asArray(raw.today), upcoming: asArray(raw.upcoming) };
 
   const items = activeTab === 'all'
     ? [...callbacks.overdue, ...callbacks.today, ...callbacks.upcoming]

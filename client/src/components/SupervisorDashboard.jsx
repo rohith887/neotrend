@@ -37,6 +37,7 @@ import RoleLeadExplorer from './supervisor/RoleLeadExplorer.jsx';
 import CallAssistFeedbackSummary from './supervisor/CallAssistFeedbackSummary.jsx';
 // DropRequestsPanel removed — dropping is disposition-driven, no approval.
 import { buildDashboardPerformance } from '../utils/performance.js';
+import { asArray } from '../utils/asArray.js';
 import {
   ResponsiveContainer,
   PieChart,
@@ -600,8 +601,8 @@ export default function SupervisorDashboard({ onNavigate }) {
   );
 
   /* ── Derived data ── */
-  const users = usersRaw ?? [];
-  const queues = queuesRaw ?? [];
+  const users = asArray(usersRaw);
+  const queues = asArray(queuesRaw);
   const summary = summaryRaw ?? {};
   const referrals = referralsRaw ?? [];
   const attentionRaw2 = attentionRaw;

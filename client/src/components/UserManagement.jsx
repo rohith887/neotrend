@@ -69,6 +69,7 @@ import {
   StatusChip,
 } from '../ui/mui/index.js';
 import CrmListShell from './CrmListShell.jsx';
+import { asArray } from '../utils/asArray.js';
 
 /* ═══════════════════════════════════════════════════════════════════
    Constants & helpers
@@ -517,8 +518,8 @@ export default function UserManagement() {
     { enabled: !!profileUser, staleTime: 60_000 }
   );
 
-  const rows   = data?.users  ?? [];
-  const queues = data?.queues ?? [];
+  const rows   = asArray(data?.users);
+  const queues = asArray(data?.queues);
   const detailData = useMemo(() => ({
     activities: reportsData?.activityReport ?? [],
     breaks: reportsData?.breakReport ?? [],

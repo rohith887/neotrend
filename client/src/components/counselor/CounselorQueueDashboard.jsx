@@ -25,6 +25,7 @@ import StatusChip from '../../ui/mui/StatusChip.jsx';
 import PrimaryButton from '../../ui/mui/PrimaryButton.jsx';
 import SecondaryButton from '../../ui/mui/SecondaryButton.jsx';
 import PerformanceSummaryTable from '../dashboard/PerformanceSummaryTable.jsx';
+import { asArray } from '../../utils/asArray.js';
 
 /* ═══════════════════════════════════════════════════════════════════════
    COUNSELOR QUEUE DASHBOARD — the Counselor Workspace "Home" screen,
@@ -299,7 +300,7 @@ export default function CounselorQueueDashboard({
   const { data: myTasks, loading: tasksLoading, refetch: refetchTasks } = useCachedFetch(
     'counselor-my-tasks', fetchTasksCb, { staleTime: 30_000, refetchInterval: 30_000 }
   );
-  const taskRows = myTasks ?? [];
+  const taskRows = asArray(myTasks);
 
   const fetchDashboardCb = useCallback(async () => ({
     ...await fetchCounselorDashboard({ attentionPage, attentionLimit: 5, attentionPriority }),

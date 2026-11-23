@@ -7,6 +7,7 @@
 import { useCallback } from 'react';
 import client from './client.js';
 import { useCachedFetch } from '../context/CacheContext.jsx';
+import { asArray } from '../utils/asArray.js';
 
 export function useLookups(selectedCountry = '') {
   const fetchCountries = useCallback(async () => {
@@ -33,8 +34,8 @@ export function useLookups(selectedCountry = '') {
   });
 
   return {
-    countries: countries ?? [],
-    universities: universities ?? [],
+    countries: asArray(countries),
+    universities: asArray(universities),
     loadingCountries,
     loadingUniversities,
   };

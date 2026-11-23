@@ -51,6 +51,7 @@ import {
 } from '../api/referrals.js';
 import { fetchLeadOptions } from '../api/leads.js';
 import CrmListShell from './CrmListShell.jsx';
+import { asArray } from '../utils/asArray.js';
 import {
   AppCard,
   AppDialog,
@@ -439,7 +440,7 @@ export default function ReferralManagement({ onNavigate }) {
 
   const stats = useMemo(() => {
     if (!statsData) return null;
-    const list = statsData.referrals ?? [];
+    const list = asArray(statsData.referrals);
     const byStatus = { '': list.length, pending: 0, contacted: 0, qualified: 0, converted: 0, rejected: 0 };
     list.forEach((r) => { if (byStatus[r.status] !== undefined) byStatus[r.status]++; });
     return {
