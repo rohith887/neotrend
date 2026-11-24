@@ -3,6 +3,7 @@ import { Box, Dialog, DialogTitle, IconButton, Typography } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import WhatsAppTemplateComposer from './WhatsAppTemplateComposer.jsx';
+import { withSectionBoundary } from './ErrorBoundary.jsx';
 
 /* ==========================================================================
    WHATSAPP TEMPLATE DIALOG — the original full-screen modal shell.
@@ -15,7 +16,7 @@ import WhatsAppTemplateComposer from './WhatsAppTemplateComposer.jsx';
 
 const WA_GREEN = '#25D366';
 
-export default function WhatsAppTemplateDialog({ open, onClose, lead, onSent }) {
+function WhatsAppTemplateDialog({ open, onClose, lead, onSent }) {
   const titleId = useId();
 
   return (
@@ -69,3 +70,5 @@ export default function WhatsAppTemplateDialog({ open, onClose, lead, onSent }) 
     </Dialog>
   );
 }
+
+export default withSectionBoundary(WhatsAppTemplateDialog, { floating: true });

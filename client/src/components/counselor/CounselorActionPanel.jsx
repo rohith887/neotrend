@@ -13,6 +13,7 @@ import SecondaryButton from '../../ui/mui/SecondaryButton.jsx';
 import AppDialog from '../../ui/mui/AppDialog.jsx';
 import MentionInput from '../MentionInput.jsx';
 import Surface, { SurfaceTitle } from '../journey/Surface.jsx';
+import { withSectionBoundary } from '../ErrorBoundary.jsx';
 
 /* The Home action dock: two separate cards.
      Log this call      disposition, callback, remarks, Log remark
@@ -231,7 +232,7 @@ export function FinishCounselingCard({ lead, readiness = [], onFinished, onConti
 }
 
 /* Both cards, stacked, as one dock. */
-export default function CounselorActionDock({ lead, readiness, onChanged, onContinue }) {
+function CounselorActionDock({ lead, readiness, onChanged, onContinue }) {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       <LogCallCard lead={lead} onChanged={onChanged} />
@@ -239,3 +240,5 @@ export default function CounselorActionDock({ lead, readiness, onChanged, onCont
     </Box>
   );
 }
+
+export default withSectionBoundary(CounselorActionDock);

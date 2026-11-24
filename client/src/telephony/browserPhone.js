@@ -3,6 +3,8 @@ import { SimpleUser } from "sip.js/lib/platform/web/simple-user/index.js";
 
 const REGISTER_WATCHDOG_MS = 12000;
 const REGISTER_EXPIRES_SEC = 300;
+// A hang-up the phone stack never confirms must not leave the agent stuck: after this the call is closed locally.
+const HANGUP_TIMEOUT_MS = 10000;
 const KEEPALIVE_INTERVAL_SEC = 30;
 const DTMF_TONE = /^[0-9*#A-Da-d]$/;
 
@@ -125,6 +127,12 @@ class BrowserPhone {
   }
 
   _sipError(err) {
+    // getUserMedia refusals arrive as DOMExceptions (possibly wrapped by SIP.js): give a plain instruction.
+    const names = [err?.name, err?.cause?.name, err?.error?.name];
+    if (names.some((n) => n === "NotAllowedError" || n === "PermissionDeniedError" || n === "SecurityError")
+      || /permission denied|denied permission/i.test(String(err?.message || ""))) {
+      return "Microphone access is blocked. Allow the microphone in your browser's site settings, then try again.";
+    }
     return err?.message || "The phone could not complete that action.";
   }
 
@@ -1041,7 +1049,24 @@ class BrowserPhone {
   }
 
 
+  /** Resolves { timedOut: true } when the phone stack did not confirm within HANGUP_TIMEOUT_MS (call closed locally). */
   async hangup() {
+    let timer = null;
+    const limit = new Promise((resolve) => { timer = window.setTimeout(() => resolve("timeout"), HANGUP_TIMEOUT_MS); });
+    try {
+      const outcome = await Promise.race([this._hangupSteps().then(() => "done"), limit]);
+      if (outcome === "timeout") {
+        console.warn("[browserPhone] hang-up not confirmed in time; closing the call locally.");
+        this._resetCallState("ended");
+        return { timedOut: true };
+      }
+      return { timedOut: false };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  async _hangupSteps() {
     this._stopRingback();
     await this._dropConference();
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Box, Typography, TextField, Skeleton, Chip, Alert,
-  LinearProgress,
+  LinearProgress, Button,
 } from '@mui/material';
 import AssignmentIcon from '@mui/icons-material/Assignment';
 import DescriptionIcon from '@mui/icons-material/Description';
@@ -268,6 +268,7 @@ function ActivityTab({ student }) {
   const [noteCategory, setNoteCategory] = useState('general');
   const [saving, setSaving] = useState(false);
 
+  const [loadFailed, setLoadFailed] = useState(false);
   const loadData = useCallback(async () => {
     try {
       const [n, ix] = await Promise.all([
@@ -276,7 +277,10 @@ function ActivityTab({ student }) {
       ]);
       setNotes(Array.isArray(n) ? n : []);
       setInteractions(Array.isArray(ix) ? ix : []);
-    } catch { /* ignore */ }
+      setLoadFailed(false);
+    } catch {
+      setLoadFailed(true); // shown below, so a failed load never looks like "no notes yet"
+    }
     finally { setLoading(false); }
   }, [student._id]);
 
@@ -334,6 +338,11 @@ function ActivityTab({ student }) {
 
       {loading ? (
         <Box sx={{ pt: 1 }}>{[1, 2].map((i) => <Skeleton key={i} height={40} sx={{ mb: 0.5 }} />)}</Box>
+      ) : loadFailed ? (
+        <Alert severity="error" sx={{ mt: 1 }}
+          action={<Button color="inherit" size="small" onClick={() => { setLoading(true); loadData(); }}>Retry</Button>}>
+          Could not load notes and call history.
+        </Alert>
       ) : timeline.length > 0 && (
         <Box>
           <Typography sx={{ fontSize: 11, fontWeight: 700, color: 'text.disabled', textTransform: 'uppercase', letterSpacing: '0.05em', mt: 1, mb: 0.5 }}>Timeline</Typography>

@@ -38,16 +38,19 @@ const importForm = (file, duplicateMode, mode) => {
   return fd;
 };
 
+// Imports can take longer than the default 30 s request limit (server cap: 5,000 rows; nginx allows 180 s).
+export const IMPORT_TIMEOUT_MS = 120000;
+
 // Validate an uploaded file — returns the parsed preview (no DB changes).
 export const validateLeadImport = (file, duplicateMode) =>
   client
-    .post('/leads/import', importForm(file, duplicateMode, 'validate'), { headers: { 'Content-Type': undefined } })
+    .post('/leads/import', importForm(file, duplicateMode, 'validate'), { headers: { 'Content-Type': undefined }, timeout: IMPORT_TIMEOUT_MS })
     .then(({ data }) => data.data);
 
 // Run the import for real — returns the completion summary.
 export const runLeadImport = (file, duplicateMode) =>
   client
-    .post('/leads/import', importForm(file, duplicateMode, 'import'), { headers: { 'Content-Type': undefined } })
+    .post('/leads/import', importForm(file, duplicateMode, 'import'), { headers: { 'Content-Type': undefined }, timeout: IMPORT_TIMEOUT_MS })
     .then(({ data }) => data.data);
 
 // Keep one identity and its original duration while an intent is unresolved.

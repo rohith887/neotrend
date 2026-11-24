@@ -17,6 +17,7 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import client from '../api/client.js';
 import { auditEvent } from '../api/audit.js';
 import { useLookups } from '../api/useLookups.js';
+import LookupErrorNotice from './LookupErrorNotice.jsx';
 import UniversityFinderPanel from './university/UniversityFinderPanel.jsx';
 import ShortlistPanel from './university/ShortlistPanel.jsx';
 import ApplicationsPanel from './application/ApplicationsPanel.jsx';
@@ -260,8 +261,10 @@ function StudentProfileForm({
   scriptToggle = null,   // { open, onToggle }: "Call Script" button at the right end of the name row
   onLeadUpdated,
 }) {
-  const { countries, universities, loadingCountries, loadingUniversities } = useLookups('');
+  const { countries, universities, loadingCountries, loadingUniversities, lookupError, retryLookups } = useLookups('');
   const [leadSources, setLeadSources] = useState([]);
+  const [leadSourcesFailed, setLeadSourcesFailed] = useState(false);
+  const [lookupRetry, setLookupRetry] = useState(0);
   const [activeTab, setActiveTab] = useState('personal');
   // Compact mode (agent Call Workspace): key student details live inline in
   // the single compact header row; "Edit Details" reveals the full editable
@@ -288,10 +291,10 @@ function StudentProfileForm({
     let cancelled = false;
     client
       .get('/lookups/lead-sources')
-      .then(({ data }) => { if (!cancelled) setLeadSources(data.data ?? []); })
-      .catch(() => {});
+      .then(({ data }) => { if (!cancelled) { setLeadSources(data.data ?? []); setLeadSourcesFailed(false); } })
+      .catch(() => { if (!cancelled) setLeadSourcesFailed(true); });
     return () => { cancelled = true; };
-  }, []);
+  }, [lookupRetry]);
 
   // Show every already-filled preference slot after a new lead loads,
   // then let the agent add further slots only when they need them.
@@ -887,6 +890,7 @@ function StudentProfileForm({
     >
 
       {!hideHeader && renderStudentHeader()}
+      <LookupErrorNotice show={lookupError || leadSourcesFailed} onRetry={() => { retryLookups(); setLookupRetry((n) => n + 1); }} />
 
       {(panelVisible && form && lead) && (
         <>

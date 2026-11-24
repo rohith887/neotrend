@@ -8,6 +8,7 @@ import StatusChip from '../ui/mui/StatusChip.jsx';
 import TagsBar from './TagsBar.jsx';
 import WhatsAppActionButton from './WhatsAppActionButton.jsx';
 import ReviveLeadButton from './ReviveLeadButton.jsx';
+import { withSectionBoundary } from './ErrorBoundary.jsx';
 
 /* ==========================================================================
    LEAD STATUS STRIP — one compact horizontal activity bar for the call workspace.
@@ -76,7 +77,7 @@ const Item = ({ icon, label, value }) => {
   );
 };
 
-export default function LeadStatusStrip({
+function LeadStatusStrip({
   lead,
   interactions = [],
   onTagsChange,
@@ -197,3 +198,5 @@ export default function LeadStatusStrip({
     </Box>
   );
 }
+
+export default withSectionBoundary(LeadStatusStrip);

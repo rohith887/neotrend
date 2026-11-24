@@ -1,8 +1,10 @@
 const mongoose = require('mongoose');
+const { Readable } = require('stream');
 const ExcelJS = require('exceljs');
 const University = require('../models/University');
 const Country = require('../models/Country');
 const ApiError = require('../utils/ApiError');
+const { assertImportRowLimit } = require('../utils/importLimits');
 const { parseListQuery } = require('../middleware/paginate');
 
 const COUNTRY_FIELDS = 'name code';
@@ -414,7 +416,8 @@ const parseImportFile = async (fileBuffer, filename) => {
 
   const workbook = new ExcelJS.Workbook();
   if (ext === 'csv') {
-    await workbook.csv.read(fileBuffer);
+    // ExcelJS reads CSV from a stream, not a Buffer (a Buffer here threw "stream.pipe is not a function" -> 500).
+    await workbook.csv.read(Readable.from(fileBuffer));
   } else {
     await workbook.xlsx.load(fileBuffer);
   }
@@ -447,6 +450,7 @@ const parseImportFile = async (fileBuffer, filename) => {
     }
   });
 
+  assertImportRowLimit(rows.length);
   return rows;
 };
 

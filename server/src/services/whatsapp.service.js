@@ -1,6 +1,7 @@
 const config = require('../config');
 const ApiError = require('../utils/ApiError');
 const { logWarn } = require('../utils/logger');
+const { whatsappTimeoutMs, isTimeoutError } = require('../utils/outboundTimeout');
 
 // Strip everything that is not a digit.
 const stripPhone = (phone) => String(phone || '').replace(/[^\d]/g, '');
@@ -87,8 +88,14 @@ const sendTemplate = async ({ to, templateName, languageCode = 'en_US', paramete
         type: 'template',
         template,
       }),
+      signal: AbortSignal.timeout(whatsappTimeoutMs()),
     });
   } catch (err) {
+    if (isTimeoutError(err)) {
+      // Not retried: Meta may still have accepted the message, and a second send would reach the student twice.
+      logWarn('whatsapp', 'Meta API timed out', { timeoutMs: whatsappTimeoutMs() });
+      throw new ApiError(502, 'WhatsApp did not respond in time. The message may still be delivered, so check the chat before sending again.');
+    }
     logWarn('whatsapp', 'Meta API unreachable', { detail: err.message });
     throw new ApiError(502, 'WhatsApp API is unreachable. Please try again later.');
   }

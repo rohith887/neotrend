@@ -297,7 +297,7 @@ export default function CounselorQueueDashboard({
   const followUpItems = cbs[followUpTab] || [];
 
   const fetchTasksCb = useCallback(async () => fetchMyTasks({ status: 'open' }), []);
-  const { data: myTasks, loading: tasksLoading, refetch: refetchTasks } = useCachedFetch(
+  const { data: myTasks, error: tasksError, loading: tasksLoading, refetch: refetchTasks } = useCachedFetch(
     'counselor-my-tasks', fetchTasksCb, { staleTime: 30_000, refetchInterval: 30_000 }
   );
   const taskRows = asArray(myTasks);
@@ -482,6 +482,11 @@ export default function CounselorQueueDashboard({
           <Box sx={{ flex: 1, minHeight: 0 }}>
             {tasksLoading ? (
               <Typography sx={{ fontSize: 11.5, color: 'text.disabled', p: 1.5 }}>Loading…</Typography>
+            ) : tasksError && !myTasks ? (
+              <Box role="alert" sx={{ textAlign: 'center', py: 3, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+                <Typography sx={{ fontSize: 12, color: 'error.main' }}>Could not load your tasks.</Typography>
+                <SecondaryButton size="small" onClick={() => refetchTasks().catch(() => {})}>Retry</SecondaryButton>
+              </Box>
             ) : taskRows.length === 0 ? (
               <Box sx={{ textAlign: 'center', py: 3 }}>
                 <Typography sx={{ fontSize: 12, color: 'text.disabled' }}>No open tasks.</Typography>

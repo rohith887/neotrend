@@ -349,9 +349,7 @@ export function CounselorProvider({ children }) {
     }
   }, [push, setActiveCallState, startStatusPolling, phone]);
 
-  const endCall = useCallback(async () => {
-    if (endingCallRef.current) return;
-    endingCallRef.current = true;
+  const endCallSteps = useCallback(async () => {
     const prevStatus = callStatusRef.current;
     let duration = 0;
     if (callStartedAtRef.current) {
@@ -373,7 +371,8 @@ export function CounselorProvider({ children }) {
     }
     if (browserPhone.getState().outgoing) {
       browserCallRef.current = null;
-      await browserPhone.hangup();
+      const { timedOut } = (await browserPhone.hangup()) || {};
+      if (timedOut) push('The phone did not confirm the hang-up in time, so the call was closed on this screen.', 'warning');
     }
     const ok = await closeOutActiveCall();
     if (ok) {
@@ -386,8 +385,18 @@ export function CounselorProvider({ children }) {
       const liveId = activeCallRef.current?.id;
       if (liveId) startStatusPolling(liveId);
     }
-    endingCallRef.current = false;
   }, [activeStudent, stopStatusPolling, closeOutActiveCall, startStatusPolling, push]);
+
+  // One in-flight End at a time; the guard is always released, even if a step throws, so End Call never goes dead.
+  const endCall = useCallback(async () => {
+    if (endingCallRef.current) return;
+    endingCallRef.current = true;
+    try {
+      await endCallSteps();
+    } finally {
+      endingCallRef.current = false;
+    }
+  }, [endCallSteps]);
 
   const resetCallStatus = useCallback(() => {
     stopStatusPolling();

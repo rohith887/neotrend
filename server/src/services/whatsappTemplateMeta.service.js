@@ -1,6 +1,7 @@
 const config = require('../config');
 const ApiError = require('../utils/ApiError');
 const { logWarn } = require('../utils/logger');
+const { whatsappTimeoutMs, isTimeoutError } = require('../utils/outboundTimeout');
 
 // ── Meta Graph API — WhatsApp template metadata retrieval ─────────────────
 // The GR Study Abroad provider stays the ONLY sender (send_template.php).
@@ -78,8 +79,13 @@ const graphGet = async ({ path, params = {} }) => {
         Accept: 'application/json',
         Authorization: `Bearer ${config.whatsapp.accessToken}`,
       },
+      signal: AbortSignal.timeout(whatsappTimeoutMs()),
     });
   } catch (err) {
+    if (isTimeoutError(err)) {
+      logWarn('whatsapp-meta', 'Graph API timed out', { timeoutMs: whatsappTimeoutMs() });
+      throw new ApiError(502, 'Meta Graph API did not respond in time. Please try again later.');
+    }
     logWarn('whatsapp-meta', 'Graph API unreachable', { detail: err.message });
     throw new ApiError(502, 'Meta Graph API is unreachable. Please try again later.');
   }

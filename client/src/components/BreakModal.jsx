@@ -4,6 +4,7 @@ import { BREAK_TYPES, useAgent } from '../context/AgentContext.jsx';
 import AppDialog from '../ui/mui/AppDialog.jsx';
 import PrimaryButton from '../ui/mui/PrimaryButton.jsx';
 import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
+import { withSectionBoundary } from './ErrorBoundary.jsx';
 
 /* ==========================================================================
    BREAK MODAL — capture the reason for taking a break before the agent's
@@ -11,7 +12,7 @@ import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
    agent context) — only the presentation uses MUI.
    ========================================================================== */
 
-export default function BreakModal() {
+function BreakModal() {
   const { breakModalOpen, closeBreakModal, startBreak, breaking } = useAgent();
   const [type, setType] = useState('');
   const [note, setNote] = useState('');
@@ -94,3 +95,5 @@ export default function BreakModal() {
     </AppDialog>
   );
 }
+
+export default withSectionBoundary(BreakModal, { floating: true });

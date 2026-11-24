@@ -1,4 +1,5 @@
 import client from './client.js';
+import { IMPORT_TIMEOUT_MS } from './leads.js';
 
 /**
  * University Management API — CRUD + paginated list + bulk import.
@@ -32,11 +33,11 @@ export const downloadUniversityTemplate = () =>
 export const previewUniversityImport = (file) => {
   const formData = new FormData();
   formData.append('file', file);
-  return client.post('/universities/import/preview', formData, { headers: { 'Content-Type': undefined } }).then(({ data }) => data.data);
+  return client.post('/universities/import/preview', formData, { headers: { 'Content-Type': undefined }, timeout: IMPORT_TIMEOUT_MS }).then(({ data }) => data.data);
 };
 
 export const importUniversities = (file) => {
   const formData = new FormData();
   formData.append('file', file);
-  return client.post('/universities/import', formData, { headers: { 'Content-Type': undefined } }).then(({ data }) => data.data);
+  return client.post('/universities/import', formData, { headers: { 'Content-Type': undefined }, timeout: IMPORT_TIMEOUT_MS }).then(({ data }) => data.data);
 };

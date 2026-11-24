@@ -3,6 +3,7 @@ const Setting = require('../models/Setting');
 const Callback = require('../models/Callback');
 const ApiError = require('../utils/ApiError');
 const { logWarn } = require('../utils/logger');
+const { whatsappTimeoutMs, isTimeoutError } = require('../utils/outboundTimeout');
 const config = require('../config');
 const { TEMPLATE_CATALOG, VARIABLE_DEFINITIONS } = require('../config/whatsappTemplates');
 
@@ -329,8 +330,14 @@ const sendTemplateExternal = async ({ to, template, parameters = [] }) => {
         org: cfg.org,
         language: cfg.language,
       }),
+      signal: AbortSignal.timeout(whatsappTimeoutMs()),
     });
   } catch (err) {
+    if (isTimeoutError(err)) {
+      // Not retried: the provider may still send it, and a second send would reach the student twice.
+      logWarn('whatsapp-template', 'template API timed out', { timeoutMs: whatsappTimeoutMs() });
+      throw new ApiError(502, 'WhatsApp did not respond in time. The message may still be delivered, so check the chat before sending again.');
+    }
     logWarn('whatsapp-template', 'template API unreachable', { detail: err.message });
     throw new ApiError(502, 'WhatsApp template API is unreachable. Please try again later.');
   }

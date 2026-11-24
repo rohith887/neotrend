@@ -204,6 +204,8 @@ function ImportUniversitiesModal({ onClose, onComplete }) {
   const handleFileChange = async (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
+    // Same limit and message as the server (server/src/middleware/upload.js).
+    if (f.size > 10 * 1024 * 1024) { setFile(null); setPreview(null); setError('File is too large (max 10 MB).'); return; }
     setFile(f); setError(null); setPreview(null); setLoading(true);
     try { const data = await previewUniversityImport(f); setPreview(data); setStep(1); }
     catch (err) { setError(err?.response?.data?.message || 'Failed to parse file'); }

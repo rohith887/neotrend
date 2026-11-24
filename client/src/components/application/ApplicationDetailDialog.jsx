@@ -16,6 +16,7 @@ import { fetchApplicationTimeline } from '../../api/applications.js';
 import { CountryLabel } from '../../utils/flag.jsx';
 import { useStudyCycles } from '../../hooks/useStudyCycles.js';
 import ApplicationIdentity from './ApplicationIdentity.jsx';
+import { withSectionBoundary } from '../ErrorBoundary.jsx';
 
 /* ==========================================================================
    APPLICATION DETAIL — canonical record header, preparation progress and
@@ -71,7 +72,7 @@ const ACTION_LABELS = {
   withdrawn: 'Application withdrawn',
 };
 
-export default function ApplicationDetailDialog({ lead, application, open, onClose, actions, onChange, editor, cycles: cyclesProp }) {
+function ApplicationDetailDialog({ lead, application, open, onClose, actions, onChange, editor, cycles: cyclesProp }) {
   // Callers that already own a cycles instance share it; others load their own when opened.
   const ownCycles = useStudyCycles(lead?._id, { enabled: open && !cyclesProp });
   const cycles = cyclesProp || ownCycles;
@@ -357,3 +358,5 @@ export default function ApplicationDetailDialog({ lead, application, open, onClo
     </AppDialog>
   );
 }
+
+export default withSectionBoundary(ApplicationDetailDialog, { floating: true });

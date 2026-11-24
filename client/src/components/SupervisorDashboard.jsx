@@ -596,7 +596,7 @@ export default function SupervisorDashboard({ onNavigate }) {
   const { data: referralsRaw, error: referralsErr, loading: referralsLoading, refetch: refetchReferrals } = useCachedFetch(
     'supervisor-dashboard-referrals', fetchReferralsData, { refetchInterval: 30000 }
   );
-  const { data: attentionRaw, refetch: refetchAttention } = useCachedFetch(
+  const { data: attentionRaw, error: attentionErr, refetch: refetchAttention } = useCachedFetch(
     'supervisor-attention', fetchAttention, { refetchInterval: 10000 }
   );
 
@@ -621,7 +621,9 @@ export default function SupervisorDashboard({ onNavigate }) {
   }, [summaryIndividual, summaryRole, reportsRaw, teamPerformance]);
 
   const anyLoading = usersLoading || queuesLoading || reportsLoading || summaryLoading;
-  const anyError = usersErr || queuesErr || reportsErr || summaryErr;
+  // Attention only counts as failed when there is no earlier snapshot to show (otherwise its 0s would look real).
+  const attentionFailed = Boolean(attentionErr && !attentionRaw);
+  const anyError = usersErr || queuesErr || reportsErr || summaryErr || attentionFailed;
 
   // Canonical calling-agent set: role === 'Agent' (title-case from backend listUsers)
   const callingAgents = useMemo(
@@ -797,7 +799,7 @@ export default function SupervisorDashboard({ onNavigate }) {
           sx={{ mb: 2 }}
           action={<SecondaryButton size="small" onClick={retryAll}>Retry All</SecondaryButton>}
         >
-          {usersErr && 'Users. '}{queuesErr && 'Queues. '}{reportsErr && 'Reports. '}{summaryErr && 'Dashboard summary.'}
+          {usersErr && 'Users. '}{queuesErr && 'Queues. '}{reportsErr && 'Reports. '}{summaryErr && 'Dashboard summary. '}{attentionFailed && 'Unassigned and stalled counts.'}
           {' '}Could not load some dashboard data.
         </Alert>
       )}

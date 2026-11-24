@@ -16,6 +16,7 @@ import RemoveCircleIcon from '@mui/icons-material/RemoveCircle';
 import PhoneInTalkIcon from '@mui/icons-material/PhoneInTalk';
 import { useToast } from '../context/ToastContext.jsx';
 import { browserPhone } from '../telephony/browserPhone.js';
+import { withSectionBoundary } from './ErrorBoundary.jsx';
 
 /* ==========================================================================
    COMPACT PHONE WIDGET — a small, draggable softphone panel docked at the
@@ -57,7 +58,7 @@ function initials(name) {
     .toUpperCase();
 }
 
-export default function CallScreen({
+function CallScreen({
   open,
   onClose,
   timerSeconds = 0,
@@ -584,3 +585,5 @@ function RoundAction({ icon, label, onClick, disabled, active = false, warn = fa
     </Box>
   );
 }
+
+export default withSectionBoundary(CallScreen, { floating: true });

@@ -16,7 +16,7 @@ export function useLookups(selectedCountry = '') {
   }, []);
 
   const countryKey = 'lookups-countries';
-  const { data: countries, loading: loadingCountries } = useCachedFetch(countryKey, fetchCountries, {
+  const { data: countries, error: countriesError, loading: loadingCountries, refetch: refetchCountries } = useCachedFetch(countryKey, fetchCountries, {
     staleTime: 300_000, // 5 minutes
   });
 
@@ -29,7 +29,7 @@ export function useLookups(selectedCountry = '') {
   }, [selectedCountry]);
 
   const uniKey = selectedCountry ? `lookups-universities-${selectedCountry}` : 'lookups-universities-all';
-  const { data: universities, loading: loadingUniversities } = useCachedFetch(uniKey, fetchUniversities, {
+  const { data: universities, error: universitiesError, loading: loadingUniversities, refetch: refetchUniversities } = useCachedFetch(uniKey, fetchUniversities, {
     staleTime: 300_000, // 5 minutes
   });
 
@@ -38,5 +38,8 @@ export function useLookups(selectedCountry = '') {
     universities: asArray(universities),
     loadingCountries,
     loadingUniversities,
+    // A failed list must not look like an empty one: callers show LookupErrorNotice with this Retry.
+    lookupError: Boolean((countriesError && !countries) || (universitiesError && !universities)),
+    retryLookups: () => Promise.all([refetchCountries(), refetchUniversities()]).catch(() => {}),
   };
 }

@@ -67,7 +67,7 @@ export default function CounselorCallWorkspace({ routePayload, onNavigate }) {
     'cw-my-students', fetchStudentsCb, { staleTime: 30_000, refetchInterval: 30_000 }
   );
 
-  const { data: callbacks, loading: callbacksLoading, refetch: refetchCallbacks } = useCachedFetch(
+  const { data: callbacks, error: callbacksError, loading: callbacksLoading, refetch: refetchCallbacks } = useCachedFetch(
     'cw-callbacks', fetchCallbacks, { staleTime: 30_000, refetchInterval: 30_000 }
   );
 
@@ -289,6 +289,15 @@ export default function CounselorCallWorkspace({ routePayload, onNavigate }) {
           )}
         >
           {restoreError}
+        </Alert>
+      )}
+      {callbacksError && !callbacks && !callbacksLoading && (
+        <Alert
+          severity="error"
+          sx={{ mx: { xs: 1.5, md: 2 }, mt: { xs: 1.5, md: 2 }, flexShrink: 0 }}
+          action={<Button color="inherit" size="small" onClick={() => refetchCallbacks().catch(() => {})}>Retry</Button>}
+        >
+          Could not load your follow-ups, so the list below may be incomplete.
         </Alert>
       )}
       <CounselorQueueDashboard

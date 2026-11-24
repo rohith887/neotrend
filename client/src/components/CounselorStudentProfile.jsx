@@ -17,6 +17,7 @@ import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import SaveIcon from '@mui/icons-material/Save';
 import client from '../api/client.js';
 import { useLookups } from '../api/useLookups.js';
+import LookupErrorNotice from './LookupErrorNotice.jsx';
 import { fromLeadCounselor, buildCounselorPayload, counselorFormDirty } from '../utils/counselorProfile.js';
 import AppTabs from '../ui/mui/AppTabs.jsx';
 import PrimaryButton from '../ui/mui/PrimaryButton.jsx';
@@ -85,17 +86,21 @@ export default function CounselorStudentProfile({
   saving,
   onSave,
 }) {
-  const { countries, universities, loadingCountries, loadingUniversities } = useLookups('');
+  const { countries, universities, loadingCountries, loadingUniversities, lookupError, retryLookups } = useLookups('');
   const [form, setForm] = useState(null);
   const [leadSources, setLeadSources] = useState([]);
+  const [leadSourcesFailed, setLeadSourcesFailed] = useState(false);
+  const [lookupRetry, setLookupRetry] = useState(0);
   const [activeTab, setActiveTab] = useState('personal');
   const [prefCount, setPrefCount] = useState(1);
 
   useEffect(() => {
     let cancelled = false;
-    client.get('/lookups/lead-sources').then(({ data }) => { if (!cancelled) setLeadSources(data.data ?? []); }).catch(() => {});
+    client.get('/lookups/lead-sources')
+      .then(({ data }) => { if (!cancelled) { setLeadSources(data.data ?? []); setLeadSourcesFailed(false); } })
+      .catch(() => { if (!cancelled) setLeadSourcesFailed(true); });
     return () => { cancelled = true; };
-  }, []);
+  }, [lookupRetry]);
 
   useEffect(() => { if (lead) { const f = fromLeadCounselor(lead); setForm(f); setPrefCount(Math.max(1, Math.min(3, Math.max((lead.preferredCountries ?? []).filter((p) => p.country).length, (lead.preferredUniversities ?? []).filter((p) => p.university).length)))); } }, [lead]);
 
@@ -442,6 +447,7 @@ export default function CounselorStudentProfile({
   return (
     <Box component="form" noValidate sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', bgcolor: 'transparent', overflow: 'hidden' }}>
       <StudentSummaryStrip lead={lead} interactions={interactions} callStatus={callStatus} />
+      <LookupErrorNotice show={lookupError || leadSourcesFailed} onRetry={() => { retryLookups(); setLookupRetry((n) => n + 1); }} />
 
       <AppTabs
         tabs={TABS}

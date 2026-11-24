@@ -12,6 +12,7 @@ const { nextReferenceId } = require('../utils/referenceId');
 const asyncHandler = require('../utils/asyncHandler');
 const { success } = require('../utils/ApiResponse');
 const ApiError = require('../utils/ApiError');
+const { assertImportRowLimit } = require('../utils/importLimits');
 const { syncReferralStatus } = require('../services/referral.service');
 const { activeLeadsFilter } = require('../services/leadDrop.service');
 const lifecycle = require('../services/lifecycle.service');
@@ -1550,6 +1551,7 @@ const importLeads = asyncHandler(async (req, res) => {
     : 'skip';
 
   const { headers, records } = await parseWorkbook(req.file.buffer, req.file.originalname);
+  assertImportRowLimit(records.length);
   const classed = await classifyRecords(records, duplicateMode);
 
   // ── VALIDATE PASS ────────────────────────────────────────────────

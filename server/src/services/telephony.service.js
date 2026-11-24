@@ -1,6 +1,6 @@
 const config = require('../config');
 const ApiError = require('../utils/ApiError');
-const { logWarn } = require('../utils/logger');
+const { logWarn, logError } = require('../utils/logger');
 const callService = require('./call.service');
 const { buildClientFromConfig } = require('./ami.service');
 
@@ -309,9 +309,11 @@ const hangupCall = async ({ channel, providerCallId }) => {
 const wireAmiEvents = () => {
   // 'ready' = first successful login, 'reconnect' = after a drop. Rebuild
   // the correlation map both times so live events keep resolving.
-  amiClient.on('ready', () => { rebuildCorrelationFromDb().catch(() => {}); });
-  amiClient.on('reconnect', () => { rebuildCorrelationFromDb().catch(() => {}); });
-  amiClient.on('event', (event) => { handleAmiEvent(event).catch(() => {}); });
+  // Never let an AMI handler crash the process, but leave a trace: a failed update means a call record may
+  // not reflect the real line. Only the event name is logged (events carry caller numbers).
+  amiClient.on('ready', () => { rebuildCorrelationFromDb().catch((err) => logError('ami-correlation', err, { trigger: 'ready' })); });
+  amiClient.on('reconnect', () => { rebuildCorrelationFromDb().catch((err) => logError('ami-correlation', err, { trigger: 'reconnect' })); });
+  amiClient.on('event', (event) => { handleAmiEvent(event).catch((err) => logError('ami-event', err, { event: String(event?.Event || 'unknown') })); });
 
   // CRITICAL: a rejected AMI login / dropped socket must NEVER crash the
   // Express process. Mark the client not-ready (isReady stays false) and log

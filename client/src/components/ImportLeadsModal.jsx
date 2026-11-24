@@ -36,6 +36,7 @@ import {
   fetchImportErrorReport,
 } from '../api/leads.js';
 import { useToast } from '../context/ToastContext.jsx';
+import { withSectionBoundary } from './ErrorBoundary.jsx';
 
 const ACCEPTED = ['.xlsx', '.xls', '.csv'];
 
@@ -73,6 +74,7 @@ const saveBlob = (blob, filename) => {
 
 const fileExt = (name) => String(name || '').split('.').pop()?.toLowerCase() || '';
 const acceptedExt = (name) => ACCEPTED.includes(`.${fileExt(name)}`);
+const MAX_IMPORT_BYTES = 10 * 1024 * 1024; // matches the server's upload limit (server/src/middleware/upload.js)
 
 const fmtVal = (v) => (v == null || v === '' ? '—' : v);
 
@@ -101,7 +103,7 @@ const StatCard = ({ label, value, tone = 'none' }) => {
   );
 };
 
-export default function ImportLeadsModal({ open, onClose, onImported }) {
+function ImportLeadsModal({ open, onClose, onImported }) {
   const { push } = useToast();
   const inputRef = useRef(null);
   const mountedRef = useRef(true);
@@ -146,6 +148,11 @@ export default function ImportLeadsModal({ open, onClose, onImported }) {
     if (!f) return;
     if (!acceptedExt(f.name)) {
       setFileError('Unsupported file type. Please choose a .xlsx, .xls or .csv file.');
+      setFile(null);
+      return;
+    }
+    if (f.size > MAX_IMPORT_BYTES) {
+      setFileError('File is too large (max 10 MB).'); // same message the server sends
       setFile(null);
       return;
     }
@@ -525,3 +532,5 @@ export default function ImportLeadsModal({ open, onClose, onImported }) {
     </AppDialog>
   );
 }
+
+export default withSectionBoundary(ImportLeadsModal, { floating: true });

@@ -16,6 +16,7 @@ import { ALERTS_CHANGED_EVENT, isAgentAlert } from '../utils/alertTypes.js';
 import { checkLogout } from '../api/logoutGate.js';
 import StatusChip from '../ui/mui/StatusChip.jsx';
 import logo from '../assets/tasa-logo.png';
+import { withSectionBoundary } from './ErrorBoundary.jsx';
 
 // Compact header button, same look as Refresh. `amber` is used only for the on-break state.
 function HeaderButton({ icon, children, onClick, disabled, amber = false, active = false, ariaLabel, title }) {
@@ -57,7 +58,7 @@ function HeaderButton({ icon, children, onClick, disabled, amber = false, active
   );
 }
 
-export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinned, agentView, agentNavigate, agentWorkspaceLoading, onAgentRefresh, agentBreak = null, agentLead = null }) {
+function Header({ onToggleCollapse, sidebarExpanded, sidebarPinned, agentView, agentNavigate, agentWorkspaceLoading, onAgentRefresh, agentBreak = null, agentLead = null }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -433,3 +434,5 @@ export default function Header({ onToggleCollapse, sidebarExpanded, sidebarPinne
     </Box>
   );
 }
+
+export default withSectionBoundary(Header);

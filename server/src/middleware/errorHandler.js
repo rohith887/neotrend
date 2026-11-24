@@ -24,6 +24,12 @@ const errorHandler = (err, req, res, next) => {
   if (err.name === 'TokenExpiredError') {
     error = new ApiError(401, 'Token expired');
   }
+  // Upload limits (multer): a clear 413/422 instead of a generic 500.
+  if (err.name === 'MulterError') {
+    error = err.code === 'LIMIT_FILE_SIZE'
+      ? new ApiError(413, 'File is too large (max 10 MB).')
+      : new ApiError(422, 'The upload could not be accepted. Upload one file of a supported type and try again.');
+  }
 
   const statusCode = error.statusCode || 500;
 

@@ -14,7 +14,7 @@ const upload = multer({
   fileFilter: (req, file, cb) => {
     const ext = String(file.originalname || '').split('.').pop()?.toLowerCase();
     if (!ext || !ALLOWED_EXTENSIONS.includes(`.${ext}`)) {
-      return cb(new ApiError(400, 'Unsupported file type. Please upload a .xlsx, .xls or .csv file.'));
+      return cb(new ApiError(422, 'Unsupported file type. Please upload a .xlsx, .xls or .csv file.'));
     }
     cb(null, true);
   },

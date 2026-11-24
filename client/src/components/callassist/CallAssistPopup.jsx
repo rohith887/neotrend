@@ -7,6 +7,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import { fetchCallAssistContext } from '../../api/leads.js';
+import { withSectionBoundary } from '../ErrorBoundary.jsx';
 
 /* ==========================================================================
    CALL ASSIST POPUP — compact live-call assistant for the Agent workspace.
@@ -56,7 +57,7 @@ function SectionHeading({ children }) {
   );
 }
 
-export default function CallAssistPopup({ open, lead, onClose, onVersionChange }) {
+function CallAssistPopup({ open, lead, onClose, onVersionChange }) {
   const [context, setContext] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -167,11 +168,13 @@ export default function CallAssistPopup({ open, lead, onClose, onVersionChange }
   const copyScript = useCallback(() => {
     const script = context?.generated?.openingScript;
     if (!script) return;
+    // 'ok' only once the clipboard write really succeeded; 'failed' otherwise (blocked permission, no clipboard API).
+    const show = (result) => { setCopied(result); window.setTimeout(() => setCopied(false), 1600); };
     if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(script).catch(() => {});
+      navigator.clipboard.writeText(script).then(() => show('ok'), () => show('failed'));
+    } else {
+      show('failed');
     }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
   }, [context]);
 
   if (!open || !leadId) return null;
@@ -333,15 +336,16 @@ export default function CallAssistPopup({ open, lead, onClose, onVersionChange }
                     type="button"
                     onClick={copyScript}
                     aria-label="Copy opening script"
-                    title={copied ? 'Copied' : 'Copy opening script'}
+                    title={copied === 'ok' ? 'Copied' : copied === 'failed' ? "Couldn't copy" : 'Copy opening script'}
                     sx={{
                       position: 'absolute', top: 6, right: 6, display: 'inline-flex', alignItems: 'center', gap: 0.4,
                       border: 'none', bgcolor: 'transparent', cursor: 'pointer', p: 0.4, borderRadius: 1,
-                      color: copied ? 'success.main' : 'primary.main',
+                      color: copied === 'ok' ? 'success.main' : copied === 'failed' ? 'error.main' : 'primary.main',
                       '&:hover': { bgcolor: 'action.hover' },
                     }}
                   >
-                    {copied ? <CheckIcon sx={{ fontSize: 14 }} /> : <ContentCopyIcon sx={{ fontSize: 14 }} />}
+                    {copied === 'ok' ? <CheckIcon sx={{ fontSize: 14 }} /> : <ContentCopyIcon sx={{ fontSize: 14 }} />}
+                    {copied === 'failed' && <Box component="span" role="status" sx={{ fontSize: 11 }}>Couldn&apos;t copy</Box>}
                   </Box>
                 </Box>
               </Box>
@@ -432,3 +436,5 @@ export default function CallAssistPopup({ open, lead, onClose, onVersionChange }
     </Box>
   );
 }
+
+export default withSectionBoundary(CallAssistPopup, { floating: true });

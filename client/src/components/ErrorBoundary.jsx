@@ -112,8 +112,10 @@ export default class ErrorBoundary extends Component {
  * Wraps a component so a render error inside it shows SectionFallback instead of taking down the page.
  * Refs are passed through (e.g. DispositionForm's submit handle). `{ drawer: true }` is for right-hand
  * drawers taking `open`/`onClose`: the message then shows inside a plain drawer, and closing it resets.
+ * `{ floating: true }` is for overlays (dialer, pop-ups, modals) that have no place in the page flow: the
+ * message shows in a small fixed card at the bottom right instead.
  */
-export function withSectionBoundary(WrappedComponent, { drawer = false } = {}) {
+export function withSectionBoundary(WrappedComponent, { drawer = false, floating = false } = {}) {
   const SectionBoundary = forwardRef(function SectionBoundary(props, ref) {
     const wrapFallback = drawer
       ? (node) => (
@@ -121,9 +123,13 @@ export function withSectionBoundary(WrappedComponent, { drawer = false } = {}) {
           <Box sx={{ p: 2 }}>{node}</Box>
         </Drawer>
       )
-      : undefined;
+      : floating
+        // A closed dialog shows nothing; closing it also resets the boundary (resetKey below).
+        ? (node) => (props.open === false ? null : <Box sx={{ position: 'fixed', right: 16, bottom: 16, zIndex: 1400, width: 360, maxWidth: 'calc(100vw - 32px)', boxShadow: 3, borderRadius: 1 }}>{node}</Box>)
+        : undefined;
+    const tracksOpen = drawer || (floating && 'open' in props);
     return (
-      <ErrorBoundary scope="section" resetKey={drawer ? !!props.open : undefined} wrapFallback={wrapFallback}>
+      <ErrorBoundary scope="section" resetKey={tracksOpen ? !!props.open : undefined} wrapFallback={wrapFallback}>
         <WrappedComponent {...props} {...(ref ? { ref } : {})} />
       </ErrorBoundary>
     );

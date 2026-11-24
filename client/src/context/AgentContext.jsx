@@ -649,9 +649,7 @@ export function AgentProvider({ children }) {
 // End the active call on the server (POST /calls/:callId/end, falling back
 // to POST /calls/end-active) with retry: shared by endCall and fetchCall.
 // (Defined above fetchCall — see there.)
-  const endCall = useCallback(async () => {
-    if (endingCallRef.current) return; // one in-flight End at a time
-    endingCallRef.current = true;
+  const endCallSteps = useCallback(async () => {
     const prevStatus = callStatusRef.current;
     // Snapshot whether this end is reconciling a call whose SIP session was
     // lost on reload (the browser holds no leg for it) so the success toast can
@@ -696,7 +694,8 @@ export function AgentProvider({ children }) {
     // server tears the leg down first and the local leg follows.
     if (browserPhone.getState().outgoing) {
       browserCallRef.current = null;
-      await browserPhone.hangup();
+      const { timedOut } = (await browserPhone.hangup()) || {};
+      if (timedOut) push('The phone did not confirm the hang-up in time, so the call was closed on this screen.', 'warning');
     }
     const ok = await closeOutActiveCall();
     if (ok) {
@@ -724,8 +723,18 @@ export function AgentProvider({ children }) {
       const liveId = activeCallRef.current?.id;
       if (liveId) startStatusPolling(liveId);
     }
-    endingCallRef.current = false;
   }, [lead, stopStatusPolling, closeOutActiveCall, startStatusPolling, push, recovering]);
+
+  // One in-flight End at a time; the guard is always released, even if a step throws, so End Call never goes dead.
+  const endCall = useCallback(async () => {
+    if (endingCallRef.current) return;
+    endingCallRef.current = true;
+    try {
+      await endCallSteps();
+    } finally {
+      endingCallRef.current = false;
+    }
+  }, [endCallSteps]);
 
   const resetCallStatus = useCallback(() => {
     stopStatusPolling();
