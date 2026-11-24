@@ -5,6 +5,10 @@ const REGISTER_WATCHDOG_MS = 12000;
 const REGISTER_EXPIRES_SEC = 300;
 // A hang-up the phone stack never confirms must not leave the agent stuck: after this the call is closed locally.
 const HANGUP_TIMEOUT_MS = 10000;
+// Reconnect after the phone server is lost: wait 5 s, 10 s, 20 s, then every 30 s. Each attempt waits this
+// long for the PBX to confirm the registration before it counts as failed.
+const RECONNECT_DELAYS_MS = [5000, 10000, 20000, 30000];
+const RECONNECT_REGISTER_WAIT_MS = 10000;
 const KEEPALIVE_INTERVAL_SEC = 30;
 const DTMF_TONE = /^[0-9*#A-Da-d]$/;
 
@@ -55,7 +59,15 @@ class BrowserPhone {
       confState: "idle",
       confParticipant: null,
       transferring: null,
+      // True while the phone is trying to get back to the phone server after losing it (state is "connecting").
+      reconnecting: false,
     };
+    this._reconnectTimer = null;
+    this._reconnectAttempt = 0;
+    this._reconnectInFlight = false;
+    this._listening = false;
+    this._onNetworkBack = () => this._reconnectNow();
+    this._onVisibility = () => { if (document.visibilityState === "visible") this._reconnectNow(); };
     this.ringbackPlaying = false;
     this._audioCtx = null;
     this._ringbackGain = null;
@@ -676,7 +688,8 @@ class BrowserPhone {
       },
       onRegistered: () => {
         this._clearWatchdog();
-        this._setState({ state: "registered", error: null });
+        this._reconnectAttempt = 0;
+        this._setState({ state: "registered", error: null, reconnecting: false });
       },
       onUnregistered: () => {
         this._clearWatchdog();
@@ -693,6 +706,8 @@ class BrowserPhone {
           state: "error",
           error: error?.message || "Lost the connection to the phone server.",
         });
+        // Keep trying to get back (one loop, backoff); see _scheduleReconnect.
+        this._scheduleReconnect();
       },
       onCallCreated: (session) => {
         this._diagHookSession(session);
@@ -833,6 +848,9 @@ class BrowserPhone {
         remote: { audio: this._ensureAudio(audioSlot) },
       },
       registererOptions: { expires: REGISTER_EXPIRES_SEC },
+      // SIP.js's own retries (3 × 4 s, then it gives up) are off: _scheduleReconnect is the single retry loop,
+      // so two mechanisms can never register the extension twice.
+      reconnectionAttempts: 0,
       userAgentOptions: {
         uri: UserAgent.makeURI(aor),
         // The extension's own SIP credentials are pre-seeded so the very first
@@ -905,6 +923,108 @@ class BrowserPhone {
       this.user = null;
       throw new Error(error);
     }
+    this._listenForNetwork();
+  }
+
+  /* ── Reconnect after the phone server was lost ──────────────────────────────
+     One loop only: one attempt at a time, never during a live call, backing off 5 s → 10 s → 20 s → 30 s
+     (cap), and at once when the browser comes back online or the tab becomes visible. While it runs the
+     state is "connecting" with `reconnecting: true`. disconnect() (sign-out / unmount) stops it. */
+  _wantsReconnect() {
+    return this._leases > 0 && Boolean(this.cred && this._wsServer) && !this.isRegistered;
+  }
+
+  _scheduleReconnect() {
+    if (!this._wantsReconnect() || this._reconnectTimer || this._reconnectInFlight) return;
+    const delay = RECONNECT_DELAYS_MS[Math.min(this._reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)];
+    if (!this._state.inCall) this._setState({ state: "connecting", error: null, reconnecting: true });
+    this._reconnectTimer = window.setTimeout(() => {
+      this._reconnectTimer = null;
+      this._attemptReconnect();
+    }, delay);
+  }
+
+  _reconnectNow() {
+    if (!this._wantsReconnect() || this._reconnectInFlight) return;
+    if (this._reconnectTimer) {
+      window.clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+    this._attemptReconnect();
+  }
+
+  async _attemptReconnect() {
+    if (!this._wantsReconnect() || this._reconnectInFlight) return;
+    if (this._state.inCall) {
+      // Never tear the phone down under a live call; look again later.
+      this._scheduleReconnect();
+      return;
+    }
+    this._reconnectInFlight = true;
+    this._reconnectAttempt += 1;
+    let registered = false;
+    try {
+      const stale = this.user;
+      this.user = null;
+      if (stale) await this._teardownUsers([stale]);
+      if (!this._wantsReconnect()) return; // signed out meanwhile
+      this._setState({ state: "connecting", error: null, reconnecting: true });
+      const fresh = this._newSimpleUser();
+      this.user = fresh;
+      await fresh.connect();
+      await fresh.register();
+      registered = await this._waitForRegistered(RECONNECT_REGISTER_WAIT_MS);
+      if (this._leases === 0 && this.user === fresh) {
+        // disconnect() ran while this attempt was in flight: do not leave a phone up nobody owns.
+        this.user = null;
+        await this._teardownUsers([fresh]);
+        return;
+      }
+    } catch {
+      registered = false;
+    } finally {
+      this._reconnectInFlight = false;
+    }
+    if (registered) {
+      this._reconnectAttempt = 0;
+      this._setState({ reconnecting: false });
+    } else {
+      this._scheduleReconnect();
+    }
+  }
+
+  _waitForRegistered(ms) {
+    return new Promise((resolve) => {
+      const started = Date.now();
+      const tick = () => {
+        if (this.isRegistered) { resolve(true); return; }
+        if (Date.now() - started >= ms || this._leases === 0) { resolve(false); return; }
+        window.setTimeout(tick, 200);
+      };
+      tick();
+    });
+  }
+
+  _stopReconnect() {
+    if (this._reconnectTimer) {
+      window.clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+    this._reconnectAttempt = 0;
+  }
+
+  _listenForNetwork() {
+    if (this._listening || typeof window === "undefined") return;
+    this._listening = true;
+    window.addEventListener("online", this._onNetworkBack);
+    document.addEventListener("visibilitychange", this._onVisibility);
+  }
+
+  _unlistenForNetwork() {
+    if (!this._listening) return;
+    this._listening = false;
+    window.removeEventListener("online", this._onNetworkBack);
+    document.removeEventListener("visibilitychange", this._onVisibility);
   }
 
   /** Drop one lease. True when the phone has no owner left and must go down. */
@@ -919,6 +1039,8 @@ class BrowserPhone {
     if (!this._releaseLease()) return;
 
     this._clearWatchdog();
+    this._stopReconnect();
+    this._unlistenForNetwork();
     this._stopRingback();
     this._cleanupRingback();
 
@@ -955,6 +1077,7 @@ class BrowserPhone {
         confParticipant: null,
         transferring: null,
         extension: null,
+        reconnecting: false,
       },
       { silent: quiet }
     );

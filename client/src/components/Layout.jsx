@@ -467,7 +467,7 @@ export default function Layout() {
                   {phone.state === 'registered' ? (
                     `Phone ${phone.extension || ''}`.trim()
                   ) : phone.state === 'connecting' ? (
-                    'Phone connecting…'
+                    phone.reconnecting ? 'Phone reconnecting…' : 'Phone connecting…'
                   ) : phone.error ? (
                     <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'error.main' }}>
                       Phone error: <Box component="span" sx={{ fontWeight: 500 }}>{phone.error}</Box>

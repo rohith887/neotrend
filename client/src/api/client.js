@@ -27,6 +27,14 @@ client.interceptors.request.use((config) => {
 let onUnauthorized = null;
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 
+// Session expiry mid-work: a 401 on a normal request opens the "sign in again" dialog instead of signing out,
+// so the page (typed text, a live call) stays put. Auth calls never trigger it (a wrong OTP is just an error),
+// and the startup profile check (`authCheck: true`) keeps the old sign-out behaviour.
+let onSessionExpired = null;
+export const setSessionExpiredHandler = (fn) => { onSessionExpired = fn; };
+const AUTH_CALL = /^\/?auth\/(login|otp\/)/;
+export const SESSION_EXPIRED_MESSAGE = 'Your session expired. Sign in again, then try again.';
+
 /* Transport-level failures (no response, timeout, 5xx, 429) get ONE consistent, friendly message. It is
    shown as a toast (throttled, so a polling screen cannot spam) and also set as `error.message`, so the many
    call sites that fall back to `err.message` show it instead of axios' "Request failed with status code 500".
@@ -97,7 +105,13 @@ client.interceptors.response.use(
   },
   async (error) => {
     if (error.response && error.response.status === 401) {
-      if (onUnauthorized) {
+      const url = String(error.config?.url || '');
+      if (AUTH_CALL.test(url)) {
+        // Sign-in / re-login attempts: the caller shows the error; nothing is cleared.
+      } else if (onSessionExpired && !error.config?.authCheck && getToken()) {
+        if (error.response.data && typeof error.response.data === 'object') error.response.data.message = SESSION_EXPIRED_MESSAGE;
+        onSessionExpired();
+      } else if (onUnauthorized) {
         onUnauthorized();
       } else {
         clearAuth();

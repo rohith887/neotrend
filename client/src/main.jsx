@@ -12,6 +12,7 @@ import { createAppTheme } from './theme/muiTheme.js';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import ApiErrorBridge from './components/ApiErrorBridge.jsx';
 import ConnectionBanner from './components/ConnectionBanner.jsx';
+import SessionExpiredDialog from './components/SessionExpiredDialog.jsx';
 import { installGlobalErrorHandlers } from './utils/globalErrorHandlers.js';
 
 /* MUI design foundation — keeps the Material UI theme in sync with the
@@ -36,6 +37,7 @@ function Root() {
           <ApiErrorBridge />
           <App />
           <ConnectionBanner />
+          <SessionExpiredDialog />
         </ToastProvider>
       </CacheProvider>
     </AuthProvider>

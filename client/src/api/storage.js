@@ -24,6 +24,9 @@ export const setToken = (token, remember) => {
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
 
+// True when the current token was saved with "remember me" (localStorage), so a re-login keeps the same choice.
+export const isRememberedSession = () => Boolean(localStorage.getItem(TOKEN_KEY));
+
 export const setUser = (user) => localStorage.setItem(USER_KEY, JSON.stringify(user));
 
 export const getUser = () => {

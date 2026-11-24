@@ -159,7 +159,7 @@ function CallScreen({
     if (sipLive) return phone.confState === 'active' ? '3-way call' : 'Connected';
     if (callActive) {
       if (recovering && !sipLive) return phone.state === 'registered' ? 'Session Lost — call connection was interrupted by page refresh.' : 'Reconnecting your softphone…';
-      if (phone.enabled && !ready) return phone.state === 'connecting' ? 'Phone connecting…' : phone.error || 'Phone offline';
+      if (phone.enabled && !ready) return phone.state === 'connecting' ? (phone.reconnecting ? 'Phone reconnecting…' : 'Phone connecting…') : phone.error || 'Phone offline';
       if (callEnding) return 'Ending call…';
       return phone.enabled ? 'Ringing your softphone…' : 'Ringing …';
     }

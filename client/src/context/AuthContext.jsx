@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import client, { setUnauthorizedHandler } from '../api/client.js';
-import { setToken, getToken, setUser, getUser, clearAuth } from '../api/storage.js';
+import client, { setUnauthorizedHandler, setSessionExpiredHandler } from '../api/client.js';
+import { setToken, getToken, setUser, getUser, clearAuth, isRememberedSession } from '../api/storage.js';
 
 const AuthContext = createContext(null);
 
@@ -15,15 +15,19 @@ export function AuthProvider({ children }) {
   const [user, setUserState] = useState(getUser());
   const [initializing, setInitializing] = useState(true);
   const [loggingIn, setLoggingIn] = useState(false);
+  // A request got 401 mid-session: SessionExpiredDialog asks for a re-login; the page stays as it is.
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   // Give the axios 401 interceptor a real teardown so an expired session ends
   // in the same state an explicit sign-out does — React state included.
+  // (Used for the startup check; 401s during a session open the re-login dialog instead.)
   useEffect(() => {
     setUnauthorizedHandler(() => {
       clearAuth();
       setUserState(null);
     });
-    return () => setUnauthorizedHandler(null);
+    setSessionExpiredHandler(() => setSessionExpired(true));
+    return () => { setUnauthorizedHandler(null); setSessionExpiredHandler(null); };
   }, []);
 
   useEffect(() => {
@@ -36,7 +40,7 @@ export function AuthProvider({ children }) {
       return;
     }
     client
-      .get('/auth/profile')
+      .get('/auth/profile', { authCheck: true }) // startup check: an invalid token still signs out here
       .then(({ data }) => {
         if (cancelled) return;
         setUserState(data.data);
@@ -105,12 +109,35 @@ export function AuthProvider({ children }) {
      providers sit above App and react to this same user change themselves. */
   const logout = () => {
     clearAuth();
+    setSessionExpired(false);
     setUserState(null);
   };
 
+  /* Re-login from the session-expired dialog (same email + OTP steps as SignIn). Same user: the new token
+     replaces the old one and nothing on the page is reset (the user id is unchanged, so no provider remounts).
+     Different user: sign out normally — their work must not continue under someone else's session. */
+  const reauthenticate = async ({ email, otp }) => {
+    setLoggingIn(true);
+    try {
+      const { data } = await client.post('/auth/otp/verify', { email, otp });
+      const { token, user: profile } = data.data || {};
+      if (!profile || String(profile._id) !== String(user?._id)) {
+        logout();
+        return { sameUser: false };
+      }
+      setToken(token, isRememberedSession());
+      setUser(profile);
+      setUserState(profile);
+      setSessionExpired(false);
+      return { sameUser: true };
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
   const value = useMemo(
-    () => ({ user, role: getRoleCode(user), initializing, loggingIn, login, requestOtp, verifyOtp, logout }),
-    [user, initializing, loggingIn]
+    () => ({ user, role: getRoleCode(user), initializing, loggingIn, login, requestOtp, verifyOtp, logout, sessionExpired, reauthenticate }),
+    [user, initializing, loggingIn, sessionExpired]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
