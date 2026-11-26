@@ -270,20 +270,20 @@ function LeadFormDialog({ mode, lead, users, onClose, onSubmit, onValidationErro
         </Box>
 
         <SectionLabel>Academic</SectionLabel>
-        {isEdit ? (
+        {isEdit && (
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
             <Box><Typography sx={FIELD_LABEL}>Country interested</Typography><TextField select fullWidth size="small" value={form.countryInterested} onChange={set('countryInterested')} slotProps={{ select: { native: true } }}>{LEAD_COUNTRIES.map((c) => <option key={c} value={c}>{c}</option>)}</TextField></Box>
             <Box><Typography sx={FIELD_LABEL}>Preferred university</Typography><TextField select fullWidth size="small" value={form.preferredUniversity} onChange={set('preferredUniversity')} slotProps={{ select: { native: true } }}>{LEAD_UNIVERSITIES.map((u) => <option key={u} value={u}>{u}</option>)}</TextField></Box>
           </Box>
-        ) : (
-          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
+        )}
+        {/* New lead: Country sits in the same row as Intake / Highest education / Priority (4 equal columns). */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: isEdit ? '1fr 1fr 1fr' : 'repeat(4, minmax(0, 1fr))', gap: 2 }}>
+          {!isEdit && (
             <Box><Typography sx={FIELD_LABEL}>Country interested</Typography><TextField select fullWidth size="small" value={form.countryInterested} onChange={set('countryInterested')} slotProps={{ select: { native: true } }}>
               <option value="">Select country</option>
               {newLeadCountries.map((c) => <option key={c} value={c}>{c}</option>)}
             </TextField></Box>
-          </Box>
-        )}
-        <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 2 }}>
+          )}
           <Box><Typography sx={FIELD_LABEL}>Intake</Typography><TextField select fullWidth size="small" value={form.intake} onChange={set('intake')} slotProps={{ select: { native: true } }}>{LEAD_INTAKES.map((i) => <option key={i} value={i}>{i}</option>)}</TextField></Box>
           <Box><Typography sx={FIELD_LABEL}>Highest education</Typography><TextField select fullWidth size="small" value={form.highestEducation} onChange={set('highestEducation')} slotProps={{ select: { native: true } }}>{LEAD_EDUCATION.map((e) => <option key={e} value={e}>{e}</option>)}</TextField></Box>
           <Box><Typography sx={FIELD_LABEL}>Priority</Typography><TextField select fullWidth size="small" value={form.priority} onChange={set('priority')} slotProps={{ select: { native: true } }}>{PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}</TextField></Box>
