@@ -878,7 +878,10 @@ export default function UserManagement() {
           </Box>
           <TextField label="Email address" value={createForm.email} onChange={updateCreateForm('email')} type="email" fullWidth size="small" required />
           <TextField label="Mobile" value={createForm.mobile} onChange={updateCreateForm('mobile')} fullWidth size="small" />
-          <TextField select label="Role" value={createForm.role} onChange={updateCreateForm('role')} fullWidth size="small">
+          {/* Native select: the choices are <option> elements, which a non-native MUI Select cannot pick
+              (clicking Counselor/Supervisor never changed the value, so every user was created as Agent).
+              MUI 9 reads this from slotProps.select; the old SelectProps prop is ignored. */}
+          <TextField select label="Role" value={createForm.role} onChange={updateCreateForm('role')} fullWidth size="small" slotProps={{ select: { native: true } }}>
             <option value="agent">Agent</option>
             <option value="counselor">Counselor</option>
             <option value="supervisor">Supervisor</option>
@@ -898,7 +901,7 @@ export default function UserManagement() {
         title={`Assign team — ${dialogLabel()}`} subtitle="Team membership controls supervisor visibility." maxWidth="xs"
         footer={<DialogActions><SecondaryButton size="small" onClick={closeDialog}>Cancel</SecondaryButton><PrimaryButton size="small" onClick={() => applyMove('team')}>Apply</PrimaryButton></DialogActions>}
       >
-        <TextField select id="um-move-team" label="Team" fullWidth size="small" SelectProps={{ native: true }}>
+        <TextField select id="um-move-team" label="Team" fullWidth size="small" slotProps={{ select: { native: true } }}>
           {filterOptions.team.map((t) => <option key={t} value={t}>{t}</option>)}
         </TextField>
       </AppDialog>
@@ -907,7 +910,7 @@ export default function UserManagement() {
         title={`Move queue — ${dialogLabel()}`} subtitle="Choose the new queue for this account." maxWidth="xs"
         footer={<DialogActions><SecondaryButton size="small" onClick={closeDialog}>Cancel</SecondaryButton><PrimaryButton size="small" onClick={() => applyMove('queue')}>Apply</PrimaryButton></DialogActions>}
       >
-        <TextField select id="um-move-queue" label="Queue" fullWidth size="small" SelectProps={{ native: true }}>
+        <TextField select id="um-move-queue" label="Queue" fullWidth size="small" slotProps={{ select: { native: true } }}>
           {(queues.length ? queues.map((q) => q.name) : ['Unassigned']).map((q) => <option key={q} value={q}>{q}</option>)}
         </TextField>
       </AppDialog>
