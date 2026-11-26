@@ -49,3 +49,28 @@ test('phone reconnects after the phone server drops and returns', async ({ page 
     await sip.stop();
   }
 });
+
+test('phone server down at page load: shows reconnecting, then connects without a reload', async ({ page }) => {
+  test.setTimeout(120000);
+  const sip = createFakeSip();
+  const port = await sip.start();
+  await sip.stop(); // the port is known, but nothing answers when the page loads
+  await signInAsAgent(page);
+  await page.addInitScript(() => sessionStorage.setItem('tasa:agentCurrentLead', 'l1'));
+  await stubApi(page, {
+    'GET /api/calls/sip-config': (r) => ok(r, { enabled: true, wss_url: `ws://127.0.0.1:${port}`, username: '1001', extension: '1001', password: 'x', domain: '127.0.0.1' }),
+    'GET /api/leads/l1': (r) => ok(r, { lead: LEAD }),
+  });
+  try {
+    await page.goto('/agent/workspace');
+    await expect(page.getByText('Phone reconnecting…')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(/Phone error:/)).toHaveCount(0);
+    await sip.start();
+    await expect(page.getByText('Phone 1001')).toBeVisible({ timeout: 30000 }); // backoff timer, no reload
+    await page.waitForTimeout(1500);
+    expect(sip.open, 'exactly one live connection').toBe(1);
+    expect(sip.stats.registers, 'registered once, not by two loops').toBe(1);
+  } finally {
+    await sip.stop();
+  }
+});

@@ -871,7 +871,15 @@ class BrowserPhone {
     try {
       return await this._ensureConnected(creds);
     } catch (err) {
-      // Never strand a lease on a phone that is not up, or the last provider to
+      // Provisioned, but the phone server could not be reached on this very first connection: keep the lease
+      // and hand over to the reconnect loop (same backoff, `online` and tab-visible triggers, "Phone
+      // reconnecting…"). disconnect() on sign-out/unmount still releases the lease and stops the loop.
+      if (this.cred && this._wsServer) {
+        this._listenForNetwork();
+        this._scheduleReconnect();
+        return;
+      }
+      // Not provisioned: never strand a lease on a phone that is not up, or the last provider to
       // unmount could not bring it down.
       this._releaseLease();
       throw err;
@@ -890,6 +898,8 @@ class BrowserPhone {
     }
     // Already up (or already booting) — never stack two transports. The lease
     // taken by connect() is honoured; only the transport work is skipped.
+    // The reconnect loop owns the transport while it runs: a second connect() must not start a parallel one.
+    if (this._reconnectTimer || this._reconnectInFlight) return;
     if (this.user) {
       if (this._state.state !== "error") return;
       // A previous attempt failed but left its transport behind — clear it out
