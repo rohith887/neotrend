@@ -50,6 +50,7 @@ import {
   stageTone,
 } from '../utils/lifecycle.js';
 import { CountryLabel } from '../utils/flag.jsx';
+import { useLookups } from '../api/useLookups.js';
 import {
   AppDialog,
   AppIconButton,
@@ -205,12 +206,16 @@ const FIELD_LABEL = { fontSize: 12.5, fontWeight: 600, color: 'text.secondary', 
    ═══════════════════════════════════════════════════════════════════ */
 function LeadFormDialog({ mode, lead, users, onClose, onSubmit, onValidationError }) {
   const isEdit = mode === 'edit';
+  // New leads pick from the countries the server knows (it matches the name on save); fixed list as fallback.
+  const { countries: lookupCountries } = useLookups();
+  const newLeadCountries = lookupCountries.length ? lookupCountries.map((c) => c.name).filter(Boolean) : LEAD_COUNTRIES;
   const [form, setForm] = useState({
     studentName:       lead?.studentName       ?? '',
     phone:             lead?.phone             ?? '',
     email:             lead?.email             ?? '',
     gender:            lead?.gender            ?? '',
-    countryInterested: lead?.countryInterested ?? LEAD_COUNTRIES[0],
+    // Edit keeps its old default; a new lead starts with no country so none is set by accident.
+    countryInterested: lead?.countryInterested ?? (isEdit ? LEAD_COUNTRIES[0] : ''),
     preferredUniversity: lead?.preferredUniversity ?? LEAD_UNIVERSITIES[0],
     intake:            lead?.intake            ?? LEAD_INTAKES[0],
     leadSource:        lead?.leadSource        ?? LEAD_SOURCES[0],
@@ -232,6 +237,7 @@ function LeadFormDialog({ mode, lead, users, onClose, onSubmit, onValidationErro
       priority: form.priority, highestEducation: form.highestEducation,
       collegeName: form.collegeName.trim(), gpa: form.gpa.trim(), notes: form.notes.trim(),
       ...(isEdit ? { countryInterested: form.countryInterested, preferredUniversity: form.preferredUniversity } : {}),
+      ...(!isEdit && form.countryInterested ? { countryInterested: form.countryInterested } : {}),
       marketingAgency: form.marketingAgency.trim() || null,
     };
     if (!data.studentName || !data.phone) { onValidationError(); return; }
@@ -264,10 +270,17 @@ function LeadFormDialog({ mode, lead, users, onClose, onSubmit, onValidationErro
         </Box>
 
         <SectionLabel>Academic</SectionLabel>
-        {isEdit && (
+        {isEdit ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
             <Box><Typography sx={FIELD_LABEL}>Country interested</Typography><TextField select fullWidth size="small" value={form.countryInterested} onChange={set('countryInterested')} slotProps={{ select: { native: true } }}>{LEAD_COUNTRIES.map((c) => <option key={c} value={c}>{c}</option>)}</TextField></Box>
             <Box><Typography sx={FIELD_LABEL}>Preferred university</Typography><TextField select fullWidth size="small" value={form.preferredUniversity} onChange={set('preferredUniversity')} slotProps={{ select: { native: true } }}>{LEAD_UNIVERSITIES.map((u) => <option key={u} value={u}>{u}</option>)}</TextField></Box>
+          </Box>
+        ) : (
+          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
+            <Box><Typography sx={FIELD_LABEL}>Country interested</Typography><TextField select fullWidth size="small" value={form.countryInterested} onChange={set('countryInterested')} slotProps={{ select: { native: true } }}>
+              <option value="">Select country</option>
+              {newLeadCountries.map((c) => <option key={c} value={c}>{c}</option>)}
+            </TextField></Box>
           </Box>
         )}
         <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 2 }}>
