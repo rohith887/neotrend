@@ -2,6 +2,7 @@ import AppCard from '../ui/mui/AppCard.jsx';
 import DispositionForm from './DispositionForm.jsx';
 import RemarkHistory from './RemarkHistory.jsx';
 import CounselorHandoffButton from './CounselorHandoffButton.jsx';
+import useLeadNotes from '../hooks/useLeadNotes.js';
 
 /* ==========================================================================
    DISPOSITION PANEL — LEFT 35% workspace.
@@ -22,7 +23,10 @@ export default function DispositionPanel({
   dispoFormRef,
   onDispoStateChange,
   interactions = [],
+  leadId = null,
 }) {
+  // Supervisor comments / counselor notes are stored apart from call interactions; show them here too.
+  const notes = useLeadNotes(leadId);
   return (
     <AppCard
       sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', border: 'none', boxShadow: 'none', borderRadius: 0, overflow: 'hidden' }}
@@ -42,7 +46,7 @@ export default function DispositionPanel({
         rnrAttemptLabel
         afterFields={<CounselorHandoffButton />}
       >
-        <RemarkHistory interactions={interactions} fill />
+        <RemarkHistory interactions={notes.length ? [...interactions, ...notes] : interactions} fill />
       </DispositionForm>
     </AppCard>
   );

@@ -537,6 +537,7 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
                     dispoFormRef={dispoFormRef}
                     onDispoStateChange={setDispoState}
                     interactions={interactions}
+                    leadId={lead?._id}
                   />
                 </Box>
 

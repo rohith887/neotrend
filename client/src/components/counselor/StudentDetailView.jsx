@@ -39,6 +39,7 @@ import AppDialog from '../../ui/mui/AppDialog.jsx';
 import MentionInput from '../MentionInput.jsx';
 import { STATE_LABEL } from '../journey/journeyModel.js';
 import { isAssessmentEnabled } from '../../utils/featureFlags.js';
+import useLeadNotes from '../../hooks/useLeadNotes.js';
 
 /* ═══════════════════════════════════════════════════════════════════════
    STUDENT DETAIL VIEW — the counselor's single source of truth for one
@@ -682,14 +683,17 @@ export default function StudentDetailView({ leadId, onBack, backLabel, onNavigat
     if (leadIdNum && onNavigate) onNavigate('workspace', { _id: leadIdNum });
   }, [leadIdNum, onNavigate]);
 
-  const sortedInteractions = useMemo(
-    () => [...interactions].sort((a, b) => new Date(b.calledAt ?? b.createdAt ?? 0) - new Date(a.calledAt ?? a.createdAt ?? 0)),
-    [interactions],
-  );
-  const feed = useMemo(() => (lead ? buildFeed(lead, sortedInteractions) : []), [lead, sortedInteractions]);
+  const byNewest = (a, b) => new Date(b.calledAt ?? b.createdAt ?? 0) - new Date(a.calledAt ?? a.createdAt ?? 0);
+  // Calls only: the status strip / overview read "last call" and "disposition" from these.
+  const sortedInteractions = useMemo(() => [...interactions].sort(byNewest), [interactions]);
+  // Supervisor comments / counselor notes live apart from call interactions: shown in Call Notes and
+  // Recent Activity, never counted as a call.
+  const leadNotes = useLeadNotes(leadId);
+  const historyWithNotes = useMemo(() => [...interactions, ...leadNotes].sort(byNewest), [interactions, leadNotes]);
+  const feed = useMemo(() => (lead ? buildFeed(lead, historyWithNotes) : []), [lead, historyWithNotes]);
   const callNotesCount = useMemo(
-    () => sortedInteractions.filter((n) => n.remarks && String(n.remarks).trim()).length,
-    [sortedInteractions],
+    () => historyWithNotes.filter((n) => n.remarks && String(n.remarks).trim()).length,
+    [historyWithNotes],
   );
 
   /* ── The journey itself: one shared implementation (see useStudentJourney) ── */
@@ -814,7 +818,7 @@ export default function StudentDetailView({ leadId, onBack, backLabel, onNavigat
               <Typography sx={{ fontSize: 11, fontWeight: 600, color: 'text.secondary' }}>{callNotesCount}</Typography>
             </Box>
             <Box sx={{ flex: 1, minHeight: 0, overflowY: { xs: 'visible', md: 'auto' }, p: 1 }}>
-              <CallNotesList interactions={sortedInteractions} />
+              <CallNotesList interactions={historyWithNotes} />
             </Box>
           </Paper>
 

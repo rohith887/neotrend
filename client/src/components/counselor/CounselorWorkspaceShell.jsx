@@ -20,6 +20,7 @@ import ConversationTimeline from '../journey/ConversationTimeline.jsx';
 import Surface from '../journey/Surface.jsx';
 import useStudentJourney from '../journey/useStudentJourney.jsx';
 import { isAssessmentEnabled } from '../../utils/featureFlags.js';
+import useLeadNotes from '../../hooks/useLeadNotes.js';
 
 /* ═══════════════════════════════════════════════════════════════════════
    HOME: THE CALL COCKPIT — /counselor/workspace after Fetch Student.
@@ -94,6 +95,8 @@ export default function CounselorWorkspaceShell({ student, onBack, refreshStats,
 
   const lead = activeStudent;
   const leaveStudent = useCounselorClaim(lead, onBack);
+  // Supervisor comments / counselor notes are stored apart from call interactions: show them in History too.
+  const leadNotes = useLeadNotes(lead?._id);
 
   /* ── Call workspace controls ─────────────────────────────────────── */
   const isOnCall = CALL_ACTIVE.has(callStatus);
@@ -166,7 +169,7 @@ export default function CounselorWorkspaceShell({ student, onBack, refreshStats,
       <JourneyOverview lead={current} interactions={interactions} onSave={saveProfile} saving={profileSaving} onNavigate={openStage} />,
     renderCounseling: ({ lead: current, stages, openStage }) =>
       <CounselingBrief lead={current} stages={stages} interactions={interactions} onOpenStage={openStage} />,
-    extraStages: { history: ({ lead: current }) => <ConversationTimeline lead={current} interactions={interactions} /> },
+    extraStages: { history: ({ lead: current }) => <ConversationTimeline lead={current} interactions={leadNotes.length ? [...interactions, ...leadNotes] : interactions} /> },
   });
 
   // After a counselor action (log a call, finish counseling) the lead's workflow
