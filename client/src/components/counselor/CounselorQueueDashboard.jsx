@@ -55,6 +55,7 @@ const KPI_TONE = {
   warning: { color: 'warning.main', tint: 'warning.soft' },
   danger:  { color: 'error.main',   tint: 'error.soft' },
   violet:  { color: 'secondary.main', tint: 'secondary.soft' },
+  neutral: { color: 'text.secondary', tint: 'action.hover' },
 };
 
 // deepLink params map 1:1 onto CounselorMyStudents' fetch params and mirror
@@ -362,7 +363,8 @@ export default function CounselorQueueDashboard({
       <Box sx={{ mb: 1.5, flexShrink: 0 }} aria-label="Counseling workload">
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', lg: 'repeat(9, 1fr)' }, gap: { xs: 0.75, sm: 1 } }}>
           {kpis.map((kpi) => {
-            const tone = KPI_TONE[kpi.tone];
+            // Alarm colours only when there is something to act on.
+            const tone = KPI_TONE[!kpi.value && ['danger', 'warning'].includes(kpi.tone) ? 'neutral' : kpi.tone];
             const clickable = !!kpi.deepLink || !!kpi.followUpTab;
             const handleClick = () => {
               if (kpi.deepLink) onNavigate?.('my-students', kpi.deepLink);
@@ -378,8 +380,8 @@ export default function CounselorQueueDashboard({
                 onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClick(); } } : undefined}
                 title={kpi.deepLink ? `Open My Students filtered by ${kpi.label.toLowerCase()}` : kpi.followUpTab ? `View ${kpi.label.toLowerCase()} in Follow-up Queue` : kpi.label}
                 sx={{
-                  position: 'relative', display: 'flex', alignItems: 'center', gap: 1,
-                  pl: 1.25, pr: 1, py: 1, minWidth: 0, height: 60,
+                  position: 'relative', display: 'flex', alignItems: 'center', gap: { xs: 1, lg: 0.75 },
+                  pl: { xs: 1.25, lg: 1 }, pr: { xs: 1, lg: 0.75 }, py: 1, minWidth: 0, minHeight: 60,
                   cursor: clickable ? 'pointer' : 'default',
                   bgcolor: active ? tone.tint : 'background.paper',
                   border: '1px solid', borderColor: active ? tone.color : 'divider',
@@ -395,7 +397,7 @@ export default function CounselorQueueDashboard({
                   <Box sx={{ fontSize: { xs: 18, sm: 20 }, fontWeight: 700, lineHeight: 1.02, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
                     {dashboardLoading && !visibleDashboard ? '…' : kpi.value}
                   </Box>
-                  <Box sx={{ mt: 0.3, fontSize: { xs: 10, sm: 10.5 }, fontWeight: 500, color: 'text.secondary', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <Box sx={{ mt: 0.3, fontSize: { xs: 10, sm: 10.5, lg: 10 }, fontWeight: 500, lineHeight: 1.2, color: 'text.secondary', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
                     {kpi.label}
                   </Box>
                 </Box>

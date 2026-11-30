@@ -40,6 +40,7 @@ import MentionInput from '../MentionInput.jsx';
 import { STATE_LABEL } from '../journey/journeyModel.js';
 import { isAssessmentEnabled } from '../../utils/featureFlags.js';
 import useLeadNotes from '../../hooks/useLeadNotes.js';
+import { fetchLeadLifecycle } from '../../api/lifecycle.js';
 
 /* ═══════════════════════════════════════════════════════════════════════
    STUDENT DETAIL VIEW — the counselor's single source of truth for one
@@ -475,7 +476,7 @@ function ActivityList({ feed }) {
           </Box>
           {e.note && <Typography sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.4, mt: 0.1 }}>{e.note}</Typography>}
           <Typography sx={{ fontSize: 10.5, color: 'text.disabled', mt: 0.15 }}>
-            {nameOf(e.by) ? `${nameOf(e.by)} · ${e.type === 'disposition' ? 'status change' : 'remark'}` : (e.type === 'disposition' ? 'status change' : 'remark')}
+            {nameOf(e.by) ? `${nameOf(e.by)} · ${(e.type === 'disposition' ? 'status change' : e.type === 'event' ? 'journey' : 'remark')}` : (e.type === 'disposition' ? 'status change' : e.type === 'event' ? 'journey' : 'remark')}
           </Typography>
         </Box>
       ))}
@@ -717,7 +718,18 @@ export default function StudentDetailView({ leadId, onBack, backLabel, onNavigat
   // Recent Activity, never counted as a call.
   const leadNotes = useLeadNotes(leadId);
   const historyWithNotes = useMemo(() => [...interactions, ...leadNotes].sort(byNewest), [interactions, leadNotes]);
-  const feed = useMemo(() => (lead ? buildFeed(lead, historyWithNotes) : []), [lead, historyWithNotes]);
+  // Shortlist / application / document / payment events the server records.
+  // Re-read whenever the student changes (each stage save hands back a new lead).
+  const [journeyEvents, setJourneyEvents] = useState([]);
+  useEffect(() => {
+    if (!leadIdNum) return undefined;
+    let cancelled = false;
+    fetchLeadLifecycle(leadIdNum)
+      .then((data) => { if (!cancelled) setJourneyEvents(Array.isArray(data?.events) ? data.events : []); })
+      .catch(() => { /* the feed still shows calls and remarks */ });
+    return () => { cancelled = true; };
+  }, [leadIdNum, lead]);
+  const feed = useMemo(() => (lead ? buildFeed(lead, historyWithNotes, journeyEvents) : []), [lead, historyWithNotes, journeyEvents]);
   const callNotesCount = useMemo(
     () => historyWithNotes.filter((n) => n.remarks && String(n.remarks).trim()).length,
     [historyWithNotes],

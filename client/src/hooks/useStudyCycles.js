@@ -4,6 +4,10 @@ import { createStudyCycle, fetchStudyCycles, studyCycleAction, updateStudyCycle 
 /* Study cycles for one student. `enabled` is false when the server feature
    flag is off (the panel then renders nothing). Writes keep one idempotency
    key per identical payload so a retry after a lost response is safe. */
+// Once the server says the feature is off, stop asking for the rest of this
+// page session (each refused request logs a 404 in the browser console).
+let featureDisabled = false;
+
 const errorMessage = (error) => error?.response?.data?.message || error?.message || 'Request failed';
 
 export function useStudyCycles(leadId, { enabled: wanted = true } = {}) {
@@ -14,13 +18,18 @@ export function useStudyCycles(leadId, { enabled: wanted = true } = {}) {
 
   const refetch = useCallback(async () => {
     if (!leadId || !wanted) return null;
+    if (featureDisabled) {
+      if (alive.current) setState({ status: 'disabled', cycles: [], canWrite: false, ownership: null, error: '' });
+      return null;
+    }
     try {
       const data = await fetchStudyCycles(leadId);
       if (alive.current) setState({ status: 'ready', cycles: data.cycles || [], canWrite: Boolean(data.canWrite), ownership: data.ownership || null, error: '' });
       return data;
     } catch (error) {
       if (!alive.current) return null;
-      if (error?.response?.data?.code === 'FEATURE_DISABLED') setState({ status: 'disabled', cycles: [], canWrite: false, ownership: null, error: '' });
+      if (error?.response?.data?.code === 'FEATURE_DISABLED') featureDisabled = true;
+      if (featureDisabled) setState({ status: 'disabled', cycles: [], canWrite: false, ownership: null, error: '' });
       else setState(previous => ({ ...previous, status: previous.status === 'ready' ? 'ready' : 'error', error: errorMessage(error) }));
       return null;
     }

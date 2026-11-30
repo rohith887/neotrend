@@ -196,7 +196,7 @@ export default function ApplicationsPanel({ lead, apps, cycles, onLeadUpdated, e
                               value={draft?.status && draft.status !== a.status ? draft.status : ''}
                               onChange={(e) => editor ? editor.editDraft(a, { status: e.target.value }) : runUpdate(a._id, { status: e.target.value })}
                               disabled={busy}
-                              SelectProps={{ displayEmpty: true, sx: { fontSize: 11.5 } }}
+                              slotProps={{ select: { displayEmpty: true, sx: { fontSize: 11.5 } } }}
                               sx={{ width: 108, '& .MuiInputBase-input': { pt: 0.9, pb: 0.4, fontSize: 11.5 } }}
                             >
                               <MenuItem value="" disabled>Update…</MenuItem>

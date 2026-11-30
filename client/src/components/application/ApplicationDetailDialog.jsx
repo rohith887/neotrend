@@ -225,8 +225,7 @@ function ApplicationDetailDialog({ lead, application, open, onClose, actions, on
                 }
               }}
               disabled={disabled}
-              SelectProps={{ displayEmpty: true, sx: { fontSize: 12 } }}
-              InputLabelProps={{ shrink: true, sx: { fontSize: 10.5 } }}
+              slotProps={{ select: { displayEmpty: true, sx: { fontSize: 12 } }, inputLabel: { shrink: true, sx: { fontSize: 10.5 } } }}
               sx={{ minWidth: 160, '& .MuiInputBase-input': { pt: 1.4, pb: 0.5, fontSize: 12 } }}
             >
               <MenuItem value="" disabled>Update Status…</MenuItem>

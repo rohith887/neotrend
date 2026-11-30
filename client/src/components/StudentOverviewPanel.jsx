@@ -167,7 +167,7 @@ function WorkflowDialog({ open, onClose, lead, onSaved }) {
           onChange={set('nextActionDue')}
           size="small"
           fullWidth
-          InputLabelProps={{ shrink: true }}
+          slotProps={{ inputLabel: { shrink: true } }}
         />
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>

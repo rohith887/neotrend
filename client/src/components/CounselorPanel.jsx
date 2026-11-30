@@ -186,8 +186,8 @@ function CounselingTab({ student }) {
       <TextField label="Remarks" multiline rows={2} size="small" fullWidth value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Counseling notes..." />
       {selectedDisp?.requiresCallback && (
         <Box sx={{ display: 'flex', gap: 1 }}>
-          <TextField label="Date" type="date" size="small" sx={{ flex: 1 }} InputLabelProps={{ shrink: true }} value={callbackDate} onChange={(e) => setCallbackDate(e.target.value)} />
-          <TextField label="Time" type="time" size="small" sx={{ flex: 1 }} InputLabelProps={{ shrink: true }} value={callbackTime} onChange={(e) => setCallbackTime(e.target.value)} />
+          <TextField label="Date" type="date" size="small" sx={{ flex: 1 }} slotProps={{ inputLabel: { shrink: true } }} value={callbackDate} onChange={(e) => setCallbackDate(e.target.value)} />
+          <TextField label="Time" type="time" size="small" sx={{ flex: 1 }} slotProps={{ inputLabel: { shrink: true } }} value={callbackTime} onChange={(e) => setCallbackTime(e.target.value)} />
         </Box>
       )}
       <PrimaryButton onClick={handleSubmit} disabled={submitting || !dispositionId} startIcon={<SendIcon sx={{ fontSize: 15 }} />} size="small">

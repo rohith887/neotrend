@@ -911,7 +911,7 @@ export function JourneyVisa({ lead, onSave, saving, readOnly: viewOnly = false }
         <Grid size={{ xs: 12, sm: 6, lg: 4 }}><TextField label="Interview" size="small" fullWidth value={visa.interview ?? ''} onChange={setField('interview')} disabled={localSaving || saving || readOnly} /></Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 4 }}><TextField label="Decision" size="small" fullWidth value={visa.decision ?? ''} onChange={setField('decision')} disabled={localSaving || saving || readOnly} /></Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 4 }}><TextField label="Outcome" size="small" fullWidth value={visa.outcome ?? ''} onChange={setField('outcome')} disabled={localSaving || saving || readOnly} /></Grid>
-        <Grid size={{ xs: 12 }}><TextField label="Remarks" size="small" fullWidth multiline rows={1} value={visa.remarks ?? ''} onChange={setField('remarks')} disabled={localSaving || saving || readOnly} /></Grid>
+        <Grid size={{ xs: 12 }}><TextField label="Visa Remarks" size="small" fullWidth multiline rows={1} value={visa.remarks ?? ''} onChange={setField('remarks')} disabled={localSaving || saving || readOnly} /></Grid>
       </Grid>
       </SectionCard>
 

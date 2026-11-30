@@ -255,8 +255,7 @@ export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStart
                       value={entry.priority || 'Medium'}
                       onChange={(e) => handlePriorityChange(entry, e.target.value)}
                       disabled={busy || disabled}
-                      SelectProps={{ sx: { fontSize: 12 } }}
-                      InputLabelProps={{ shrink: true, sx: { fontSize: 10.5 } }}
+                      slotProps={{ select: { sx: { fontSize: 12 } }, inputLabel: { shrink: true, sx: { fontSize: 10.5 } } }}
                       sx={{ width: 96, '& .MuiInputBase-input': { pt: 1.4, pb: 0.5, fontSize: 12 } }}
                     >
                       {PRIORITY_OPTIONS.map((p) => (
@@ -270,8 +269,7 @@ export default function ShortlistPanel({ lead, onLeadUpdated, onApplicationStart
                       value={entry.status}
                       onChange={(e) => handleStatusChange(entry, e.target.value)}
                       disabled={busy || disabled}
-                      SelectProps={{ sx: { fontSize: 12 } }}
-                      InputLabelProps={{ shrink: true, sx: { fontSize: 10.5 } }}
+                      slotProps={{ select: { sx: { fontSize: 12 } }, inputLabel: { shrink: true, sx: { fontSize: 10.5 } } }}
                       sx={{ width: 116, '& .MuiInputBase-input': { pt: 1.4, pb: 0.5, fontSize: 12 } }}
                     >
                       {STATUS_OPTIONS.map((s) => (
