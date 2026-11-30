@@ -396,6 +396,7 @@ export default function LeadManagement({ routePayload }) {
   const [dialog,    setDialog]    = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [users,     setUsers]     = useState([]);
+  const [counselors, setCounselors] = useState([]);
 
   /* ── View state (pipeline tab) ─────────────────────────────── */
   const [activeView, setActiveView] = useState('all');
@@ -403,6 +404,7 @@ export default function LeadManagement({ routePayload }) {
   /* ── Toolbar filter state (compact: agent + priority only) ── */
   const [filters, setFilters] = useState(() => ({
     assignedAgent: 'all',
+    counselor: 'all',
     priority: 'all',
     ...(routePayload?.initialFilters?.priority ? { priority: routePayload.initialFilters.priority } : {}),
     ...(routePayload?.initialFilters?.assignedAgent ? { assignedAgent: routePayload.initialFilters.assignedAgent } : {}),
@@ -430,6 +432,7 @@ export default function LeadManagement({ routePayload }) {
     { key: 'countryInterested',label: 'Destination',   visible: true },
     { key: 'priority',         label: 'Priority',      visible: true },
     { key: 'assignedAgent',    label: 'Agent',         visible: true },
+    { key: 'counselorName',    label: 'Counselor',     visible: true },
     { key: 'highestEducation', label: 'Academic',      visible: false },
     { key: 'tasa',             label: 'TASA',          visible: true },
   ], []);
@@ -450,7 +453,7 @@ export default function LeadManagement({ routePayload }) {
   const viewServerParams = useMemo(() => TAB_SERVER_PARAMS[activeView] || {}, [activeView]);
 
   useEffect(() => { const t = setTimeout(() => setServerSearch(searchInput), 300); return () => clearTimeout(t); }, [searchInput]);
-  useEffect(() => { setServerPage(0); }, [serverSearch, activeView, filters.assignedAgent, filters.priority, secondaryFilters.rawStatus, secondaryFilters.specialFilter]);
+  useEffect(() => { setServerPage(0); }, [serverSearch, activeView, filters.assignedAgent, filters.counselor, filters.priority, secondaryFilters.rawStatus, secondaryFilters.specialFilter]);
 
   /* ── Fetch ──────────────────────────────────────────────────────────
      rawStatus / specialFilter / priority are real server-side filters the
@@ -466,14 +469,15 @@ export default function LeadManagement({ routePayload }) {
       ...(viewServerParams.stage                     ? { stage: viewServerParams.stage }               : {}),
       ...(secondaryFilters.rawStatus !== 'all'       ? { rawStatus: secondaryFilters.rawStatus }        : {}),
       ...(filters.priority !== 'all'                 ? { priority: filters.priority }                   : {}),
+      ...(filters.counselor !== 'all'                ? { counselorAssigned: filters.counselor }         : {}),
       ...(secondaryFilters.specialFilter             ? { specialFilter: secondaryFilters.specialFilter } : {}),
       sort: 'createdAt', sortDir: 'desc',
     });
-  }, [serverPage, serverPageSize, serverSearch, viewServerParams, secondaryFilters.rawStatus, secondaryFilters.specialFilter, filters.priority]);
+  }, [serverPage, serverPageSize, serverSearch, viewServerParams, secondaryFilters.rawStatus, secondaryFilters.specialFilter, filters.priority, filters.counselor]);
 
   const leadsKey = useMemo(
-    () => `leads-mgmt-v${activeView}-p${serverPage}-l${serverPageSize}-s${serverSearch}-a${filters.assignedAgent}-pri${filters.priority}-raw${secondaryFilters.rawStatus}-sf${secondaryFilters.specialFilter}`,
-    [activeView, serverPage, serverPageSize, serverSearch, filters.assignedAgent, filters.priority, secondaryFilters.rawStatus, secondaryFilters.specialFilter]
+    () => `leads-mgmt-v${activeView}-p${serverPage}-l${serverPageSize}-s${serverSearch}-a${filters.assignedAgent}-c${filters.counselor}-pri${filters.priority}-raw${secondaryFilters.rawStatus}-sf${secondaryFilters.specialFilter}`,
+    [activeView, serverPage, serverPageSize, serverSearch, filters.assignedAgent, filters.counselor, filters.priority, secondaryFilters.rawStatus, secondaryFilters.specialFilter]
   );
 
   const { data: leadsResult, error, loading, refetch } = useCachedFetch(leadsKey, fetchLeadsData, { staleTime: 10_000 });
@@ -482,7 +486,10 @@ export default function LeadManagement({ routePayload }) {
   const pagination = leadsResult?.pagination ?? null;
 
   useEffect(() => {
-    fetchSupervisorUsers().then((u) => setUsers(u.filter((x) => x.roleCode === 'agent'))).catch(() => {});
+    fetchSupervisorUsers().then((u) => {
+      setUsers(u.filter((x) => x.roleCode === 'agent'));
+      setCounselors(u.filter((x) => x.roleCode === 'counselor'));
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -689,6 +696,13 @@ export default function LeadManagement({ routePayload }) {
       });
     }
 
+    if (columnVisibility.counselorName) {
+      cols.push({
+        key: 'counselorName', label: 'Counselor', sortable: true, width: 130,
+        render: (v) => <Typography noWrap sx={{ fontSize: 12, color: v ? 'text.primary' : 'text.disabled' }}>{v || '—'}</Typography>,
+      });
+    }
+
     if (columnVisibility.highestEducation) {
       cols.push({
         key: 'highestEducation', label: 'Academic', sortable: true, width: 140,
@@ -731,6 +745,10 @@ export default function LeadManagement({ routePayload }) {
       <FilterSelect label="Agent" value={filters.assignedAgent} onChange={setFilter('assignedAgent')}
         options={[{ value: 'all', label: 'All Agents' }, ...filterOptions.assignedAgent.map((v) => ({ value: v, label: v }))]}
         sx={{ minWidth: 100, flex: '0 0 30px',maxWidth: 200 }} />
+
+      <FilterSelect label="Counselor" value={filters.counselor} onChange={setFilter('counselor')}
+        options={[{ value: 'all', label: 'All Counselors' }, ...counselors.map((c) => ({ value: c.id, label: c.name }))]}
+        sx={{ minWidth: 100, flex: '0 0 30px', maxWidth: 200 }} />
 
       <FilterSelect label="Priority" value={filters.priority} onChange={setFilter('priority')}
         options={[{ value: 'all', label: 'All Priorities' }, ...filterOptions.priority.map((v) => ({ value: v, label: v }))]}

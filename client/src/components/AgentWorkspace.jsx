@@ -65,7 +65,8 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
   // tooltip so pills stay clean. Matches the Counselor/Agent header pill
   // family. Empties are hidden so the strip never shows dead pills.
   // Supervisor has FULL access — values are shown complete, never masked.
-  const HeaderPill = ({ icon, label, value, sx }) => {
+  // `prefix` shows a short role word before the value (e.g. "Agent:" next to "Counselor:").
+  const HeaderPill = ({ icon, label, value, prefix, sx }) => {
     const text = headerValue(value);
     if (text === '—') return null;
     return (
@@ -84,6 +85,7 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
           {icon}
         </Box>
         <Box component="span" sx={{ fontSize: 12.5, fontWeight: 600, color: 'text.primary', lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, maxWidth: 220 }}>
+          {prefix && <Box component="span" sx={{ fontWeight: 500, color: 'text.secondary' }}>{prefix}: </Box>}
           {text}
         </Box>
       </Box>
@@ -308,6 +310,10 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
     const assignedAgent = lead?.assignedTo
       ? [lead.assignedTo.firstName, lead.assignedTo.lastName].filter(Boolean).join(' ')
       : '';
+    // Counselor holding the student after the agent's handoff (populated by GET /leads/:id).
+    const assignedCounselor = lead?.counselorAssigned && typeof lead.counselorAssigned === 'object'
+      ? [lead.counselorAssigned.firstName, lead.counselorAssigned.lastName].filter(Boolean).join(' ')
+      : '';
     // Agent right column: lead snapshot + call script above the editable
     // profile form, as soon as a lead is loaded. Dropped leads keep the
     // header-only view (their details stay hidden).
@@ -430,7 +436,8 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
                   <HeaderPill icon={<CalendarMonthIcon sx={{ fontSize: 12 }} />} label="Intake" value={lead.intake} />
                   <HeaderPill icon={<PublicIcon sx={{ fontSize: 12 }} />} label="Country" value={headerCountry(lead)} />
                   <HeaderPill icon={<SourceIcon sx={{ fontSize: 12 }} />} label="Lead Source" value={lead.source?.name ?? lead.source} />
-                  <HeaderPill icon={<PersonIcon sx={{ fontSize: 12 }} />} label="Assigned Agent" value={assignedAgent} />
+                  <HeaderPill icon={<PersonIcon sx={{ fontSize: 12 }} />} label="Assigned Agent" value={assignedAgent} prefix={assignedCounselor ? 'Agent' : ''} />
+                  <HeaderPill icon={<PersonIcon sx={{ fontSize: 12 }} />} label="Counselor" value={assignedCounselor} prefix="Counselor" />
                 </Box>
               </Box>
             )}

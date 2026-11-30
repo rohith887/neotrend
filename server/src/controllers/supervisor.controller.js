@@ -155,7 +155,7 @@ const listUsers = asyncHandler(async (req, res) => {
   const ids = users.map((u) => u._id);
   const todayStart = startOfDayInTz(new Date());
 
-  const [allCalls, todayCalls, leadAssignments, currentLeadAgg] = await Promise.all([
+  const [allCalls, todayCalls, leadAssignments, currentLeadAgg, counselorAssignments] = await Promise.all([
     Interaction.aggregate([
       { $match: { agent: { $in: ids } } },
       {
@@ -190,18 +190,24 @@ const listUsers = asyncHandler(async (req, res) => {
       { $sort: { fetchedAt: -1 } },
       { $group: { _id: '$fetchedBy', leadId: { $first: '$_id' }, studentName: { $first: '$studentName' }, referenceId: { $first: '$referenceId' } } },
     ]),
+    // Counselors hold students through counselorAssigned, not assignedTo.
+    Lead.aggregate([
+      { $match: { counselorAssigned: { $in: ids } } },
+      { $group: { _id: '$counselorAssigned', count: { $sum: 1 } } },
+    ]),
   ]);
 
   const byId = (rows) => new Map(rows.map((r) => [String(r._id), r]));
   const allMap = byId(allCalls);
   const todayMap = byId(todayCalls);
   const leadMap = byId(leadAssignments);
+  const counselorLeadMap = byId(counselorAssignments);
   const currentLeadMap = byId(currentLeadAgg);
 
   const data = users.map((u) => {
     const calls = allMap.get(String(u._id)) || {};
     const today = todayMap.get(String(u._id)) || {};
-    const leads = leadMap.get(String(u._id)) || {};
+    const leads = (u.role?.code === 'counselor' ? counselorLeadMap : leadMap).get(String(u._id)) || {};
     const callsTotal = calls.calls || 0;
     const curLead = currentLeadMap.get(String(u._id)) || null;
     return {
