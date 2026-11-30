@@ -7,6 +7,7 @@ const Callback = require('../models/Callback');
 const Country = require('../models/Country');
 const ApiError = require('../utils/ApiError');
 const { syncReferralStatus } = require('./referral.service');
+const { assertRegistrationCompletable } = require('./stageGuards');
 const { activeLeadsFilter } = require('./leadDrop.service');
 
 // Counselor work queue: students at Counselor stage (workflow-driven, not assignedTo)
@@ -356,6 +357,7 @@ const updateRegistration = async (leadId, payload, userId) => {
   if (!COUNSELOR_STATUSES.includes(lead.status)) {
     throw new ApiError(403, 'Lead is not at Counselor stage');
   }
+  assertRegistrationCompletable(lead, payload);
 
   const updates = {};
   if (payload.registrationStatus !== undefined) updates.registrationStatus = payload.registrationStatus;

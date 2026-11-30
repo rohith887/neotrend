@@ -1,6 +1,7 @@
 const Document = require('../models/Document');
 const Lead = require('../models/Lead');
 const ApiError = require('../utils/ApiError');
+const { assertDocumentVerifiable } = require('./stageGuards');
 const { activeLeadsFilter } = require('./leadDrop.service');
 
 const getDocumentsByLead = async (leadId) => {
@@ -56,6 +57,7 @@ const createDocument = async (payload, userId) => {
 const updateDocument = async (docId, payload, userId) => {
   const doc = await Document.findById(docId);
   if (!doc) throw new ApiError(404, 'Document not found');
+  assertDocumentVerifiable(doc.status, payload.status);
 
   if (payload.status !== undefined) {
     doc.status = payload.status;
