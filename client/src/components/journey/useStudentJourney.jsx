@@ -24,6 +24,21 @@ import useJourneyStages from './useJourneyStages.js';
                                            to continue them where they can be edited
 
    and places `bar` and `content` wherever its layout wants them. */
+/* Some save responses carry people/source as bare ids. Keep the names we
+   already have for the same id, so the header never shows a raw id. */
+const POPULATED_REFS = ['counselorAssigned', 'assignedTo', 'source', 'createdBy'];
+const refId = (value) => (value && typeof value === 'object' ? value._id ?? value.id : value);
+export function keepPopulatedRefs(previous, fresh) {
+  if (!previous || !fresh) return fresh;
+  const merged = { ...fresh };
+  for (const key of POPULATED_REFS) {
+    const before = previous[key];
+    const after = fresh[key];
+    if (after && typeof after !== 'object' && before && typeof before === 'object' && String(refId(before)) === String(after)) merged[key] = before;
+  }
+  return merged;
+}
+
 export default function useStudentJourney({ lead, onLeadChange, stage, onStageChange, renderOverview, renderCounseling, extraStages = {}, readOnlyStages = [], onOpenInMyStudents }) {
   const { invalidate } = useCache();
   const { push } = useToast();
@@ -45,9 +60,9 @@ export default function useStudentJourney({ lead, onLeadChange, stage, onStageCh
 
   /* A stage reports a changed student, or asks for a reload when it has none. */
   const handleLeadUpdated = useCallback(async (fresh) => {
-    if (fresh) onLeadChange(fresh);
+    if (fresh) onLeadChange(keepPopulatedRefs(lead, fresh));
     else { try { await refresh(); } catch { /* keep the current copy */ } }
-  }, [onLeadChange, refresh]);
+  }, [lead, onLeadChange, refresh]);
 
   /* PATCH /leads/:id, then re-read: the response omits access and eligibility. */
   const saveProfile = useCallback(async (payload) => {

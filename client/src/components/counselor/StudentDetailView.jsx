@@ -100,7 +100,7 @@ const displayCounselor = (lead) => {
   const c = lead.counselorAssigned;
   if (!c) return M_EMPTY;
   if (typeof c === 'object') return [c.firstName, c.lastName].filter(Boolean).join(' ') || c.name || c.email || M_EMPTY;
-  return c;
+  return /^[a-f\d]{24}$/i.test(String(c)) ? 'Assigned' : c; // never show a raw id
 };
 const nameOf = (p) => {
   if (!p || typeof p !== 'object') return p || '';
@@ -132,6 +132,9 @@ function DetailHeader({ lead, onBack, backLabel = 'Back', onOpenLead, onAddRemar
   const name = lead.studentName || M_EMPTY;
   const lc = lifecycleOf(lead);
   const tags = Array.isArray(lead?.tags) ? lead.tags : [];
+  // The server only accepts actions from the counselor holding a live claim.
+  const notClaimed = lead.counselorQueue?.state === 'available';
+  const claimExpired = notClaimed && lead.processingAccess?.canAct === true; // still theirs for stage work
 
   return (
     <Box sx={{ bgcolor: 'background.paper', px: { xs: 1.5, md: 2.25 }, py: 1.1 }}>
@@ -170,7 +173,15 @@ function DetailHeader({ lead, onBack, backLabel = 'Back', onOpenLead, onAddRemar
                 sx={{ height: 18, fontSize: 10, fontWeight: 700, fontFamily: 'monospace', letterSpacing: '0.03em', color: 'text.secondary', borderColor: 'divider' }} />
             )}
             <StatusChip status={stageLabel(lc?.stage) || 'New Lead'} tone={stageTone(lc?.stage)} size="small" sx={{ height: 18, '& .MuiChip-label': { fontWeight: 700, px: 1 } }} />
+            {notClaimed && <StatusChip status={claimExpired ? 'Claim expired' : 'Not claimed'} tone="warning" size="small" sx={{ height: 18, '& .MuiChip-label': { fontWeight: 700, px: 1 } }} />}
           </Box>
+          {notClaimed && (
+            <Typography sx={{ fontSize: 12, color: 'warning.dark', mt: 0.35 }}>
+              {claimExpired
+                ? 'Calls and remarks need a fresh claim. Use Fetch Student to resume.'
+                : 'View only. Use Fetch Student to claim this student before taking action.'}
+            </Typography>
+          )}
 
           <Box sx={{ display: 'flex', alignItems: 'center', columnGap: 1.25, rowGap: 0.25, flexWrap: 'wrap', mt: 0.35, minWidth: 0 }}>
             <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, flexShrink: 0 }} title="Mobile">
@@ -215,7 +226,7 @@ function DetailHeader({ lead, onBack, backLabel = 'Back', onOpenLead, onAddRemar
           <Box component="button" type="button" onClick={onOpenLead} sx={actionStyle('primary')}>
             <OpenInNewIcon sx={{ fontSize: 14 }} /> Open Lead
           </Box>
-          <Box component="button" type="button" onClick={onAddRemark} sx={actionStyle('secondary')}>
+          <Box component="button" type="button" onClick={onAddRemark} disabled={notClaimed} title={notClaimed ? 'Fetch Student to claim this student first' : undefined} sx={actionStyle('secondary')}>
             <ChatBubbleIcon sx={{ fontSize: 14 }} /> Add Remark
           </Box>
         </Box>
@@ -644,6 +655,22 @@ export default function StudentDetailView({ leadId, onBack, backLabel, onNavigat
   const [interactions, setInteractions] = useState([]);
 
   const leadIdNum = lead?._id ?? lead?.id;
+
+  /* On My Students, keep the open student in the address (?student=) so a
+     page refresh reopens them. history.replaceState (not the router) so the
+     page does not re-render; Layout reads the parameter on load. */
+  useEffect(() => {
+    if (!leadId || window.location.pathname !== '/counselor/students') return undefined;
+    const setStudentParam = (value) => {
+      try {
+        const url = new URL(window.location.href);
+        if (value) url.searchParams.set('student', value); else url.searchParams.delete('student');
+        window.history.replaceState(window.history.state, '', url);
+      } catch { /* address bar sync is best-effort */ }
+    };
+    setStudentParam(String(leadId));
+    return () => { if (window.location.pathname === '/counselor/students') setStudentParam(null); };
+  }, [leadId]);
 
   /* ── Hydrate the full lead (GET /leads/:id) ─────────────────────── */
   useEffect(() => {

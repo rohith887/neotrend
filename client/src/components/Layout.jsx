@@ -181,7 +181,7 @@ export default function Layout() {
 
   const view = useMemo(() => getViewFromPath(location.pathname, role), [location.pathname, role]);
   const routePayload = useMemo(() => {
-    if (isCounselor && ['/counselor/registration', '/counselor/applications', '/counselor/documents', '/counselor/payments', '/counselor/visa-process'].includes(location.pathname)) {
+    if (isCounselor && ['/counselor/students', '/counselor/registration', '/counselor/applications', '/counselor/documents', '/counselor/payments', '/counselor/visa-process'].includes(location.pathname)) {
       const student = new URLSearchParams(location.search).get('student');
       return student ? { ...location.state, _id: student } : location.state || null;
     }
