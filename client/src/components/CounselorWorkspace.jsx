@@ -468,6 +468,14 @@ export function JourneyRegistration({ lead, onSave, onLeadUpdated, onContinue, s
 
   const handleSave = useCallback(async (continueToApplications = false) => {
     if (readOnly || savingRef.current) return;
+    if (status === 'completed') {
+      const missing = [
+        agreementStatus !== 'signed' && 'a signed agreement',
+        !regDate && 'a registration date',
+        feeStatus === 'pending' && 'the fee received (or marked not applicable)',
+      ].filter(Boolean);
+      if (missing.length) { setError(`To mark registration Completed, add ${missing.join(', ')}.`); return; }
+    }
     savingRef.current = true;
     setLocalSaving(true); setError('');
     let committed = false;
@@ -621,6 +629,7 @@ export function JourneyPayments({ lead, onContinue, onLeadUpdated, readOnly: vie
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ paymentType: 'Registration Fee', amount: '', dueDate: '', remarks: '' });
+  const amountInvalid = form.amount !== '' && !(Number(form.amount) > 0);
 
   const hasPendingEdits = Object.keys(updates).length > 0 || Object.keys(updateIntents.current).length > 0 || saving || updating || showForm;
   const blocker = useBlocker(() => Boolean(onContinue) && hasPendingEdits);
@@ -775,7 +784,7 @@ export function JourneyPayments({ lead, onContinue, onLeadUpdated, readOnly: vie
                 </TextField>
               </Grid>
               <Grid size={{ xs: 12, md: 4 }}>
-                <TextField label="Amount" type="number" size="small" fullWidth value={form.amount} onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value }))} slotProps={{ inputLabel: { shrink: true } }} />
+                <TextField label="Amount" type="number" size="small" fullWidth value={form.amount} onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value }))} error={amountInvalid} helperText={amountInvalid ? 'Enter an amount greater than 0' : undefined} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: 0, step: 'any' } }} />
               </Grid>
               <Grid size={{ xs: 12, md: 4 }}>
                 <TextField label="Due Date" type="date" size="small" fullWidth value={form.dueDate} onChange={(e) => setForm((p) => ({ ...p, dueDate: e.target.value }))} slotProps={{ inputLabel: { shrink: true } }} />
@@ -785,7 +794,7 @@ export function JourneyPayments({ lead, onContinue, onLeadUpdated, readOnly: vie
               </Grid>
             </Grid>
             <Box sx={{ display: 'flex', gap: 1 }}>
-              <PrimaryButton size="small" onClick={handleCreate} disabled={saving || !form.amount} loading={saving}>
+              <PrimaryButton size="small" onClick={handleCreate} disabled={saving || !form.amount || amountInvalid} loading={saving}>
                 {saving ? 'Creating…' : 'Create Payment'}
               </PrimaryButton>
               <SecondaryButton size="small" onClick={() => setShowForm(false)} disabled={saving}>Cancel</SecondaryButton>

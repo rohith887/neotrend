@@ -57,6 +57,9 @@ const DOC_STATUS_OPTIONS = [
   { label: 'Rejected', value: 'rejected' },
 ];
 
+// A document must be received (or under review) before it can be verified.
+const canVerifyFrom = (status) => ['received', 'under-review', 'verified'].includes(status || 'missing');
+
 const STATUS_TONE = {
   missing: 'warning',
   received: 'info',
@@ -119,7 +122,7 @@ function buildDocColumns({ onStatusChange, onEdit, onDelete, disabled, viewOnly 
           slotProps={{ select: { sx: { fontSize: 12, py: 0 } } }}
         >
           {DOC_STATUS_OPTIONS.map((opt) => (
-            <MenuItem key={opt.value} value={opt.value} sx={{ fontSize: 13 }}>
+            <MenuItem key={opt.value} value={opt.value} disabled={opt.value === 'verified' && !canVerifyFrom(v)} sx={{ fontSize: 13 }}>
               <StatusChip status={opt.label} size="small" tone={STATUS_TONE[opt.value]} />
             </MenuItem>
           ))}
@@ -395,6 +398,9 @@ export default function DocumentsStage({ lead, onLeadUpdated, onContinue, readOn
 
   const handleStatusChange = useCallback(async (docId, status) => {
     if (readOnly || detailError || submittingRef.current || stageLock.current) return;
+    if (status === 'verified' && !canVerifyFrom(docs.find((d) => d._id === docId)?.status)) {
+      setError('Mark the document Received or Under Review before verifying it.'); return;
+    }
     submittingRef.current = true; setSubmitting(true);
     try {
       const saved = await updateDocument(docId, { status });
@@ -404,7 +410,7 @@ export default function DocumentsStage({ lead, onLeadUpdated, onContinue, readOn
     } catch (err) {
       setError(err?.response?.data?.message || 'Failed to update status');
     } finally { submittingRef.current = false; setSubmitting(false); }
-  }, [loadDetail, readOnly, detailError]);
+  }, [loadDetail, readOnly, detailError, docs]);
 
   const handleAddDocument = useCallback(async (form) => {
     if (submittingRef.current || readOnly || detailError) return;
