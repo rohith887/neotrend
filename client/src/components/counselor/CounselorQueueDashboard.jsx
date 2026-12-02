@@ -416,7 +416,7 @@ export default function CounselorQueueDashboard({
         onRetry={() => refetchDashboard().catch(() => {})} onPage={page => setAttentionQuery({ page, priority: attentionPriority })} onNavigate={onNavigate} callActive={callActive} />
 
       <Box sx={{ flexShrink: 0, mb: 1.25 }}>
-        <PerformanceSummaryTable data={report} loading={reportLoading} subtitle="Your own call activity" />
+        <PerformanceSummaryTable data={report} loading={reportLoading} subtitle="Your own call activity" compact />
       </Box>
 
       {/* ── Follow-up Queue | My Tasks — 50/50, same as Supervisor

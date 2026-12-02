@@ -330,18 +330,20 @@ const ApplicationsSummary = () => {
 
   if (total === 0) {
     return (
-      <Box sx={{ textAlign: 'center', py: 4 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, py: 1 }}>
         <Box aria-hidden="true" sx={{
-          width: 40, height: 40, borderRadius: '50%', mx: 'auto', mb: 1,
+          width: 30, height: 30, borderRadius: '50%', flexShrink: 0,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           bgcolor: 'action.hover', color: 'text.disabled',
         }}>
-          <AssignmentOutlinedIcon sx={{ fontSize: 20 }} />
+          <AssignmentOutlinedIcon sx={{ fontSize: 16 }} />
         </Box>
-        <Typography sx={{ fontSize: 13, fontWeight: 650, color: 'text.primary' }}>No Applications Yet</Typography>
-        <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.25 }}>
-          No application activity is available for the selected period.
-        </Typography>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography sx={{ fontSize: 13, fontWeight: 650, color: 'text.primary' }}>No Applications Yet</Typography>
+          <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
+            No application activity for the selected period.
+          </Typography>
+        </Box>
       </Box>
     );
   }
@@ -820,6 +822,8 @@ export default function SupervisorDashboard({ onNavigate }) {
           )}
         </Box>
 
+        {/* Row 2: performance (wide) beside Team Live (narrow); stacks on small screens. */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', xl: 'minmax(0, 2fr) minmax(0, 1fr)' }, gap: 2, alignItems: 'stretch' }}>
         <PerformanceSummaryTable
           data={summaryPerformance}
           loading={reportsLoading && !reportsRaw}
@@ -836,12 +840,6 @@ export default function SupervisorDashboard({ onNavigate }) {
             />
           }
         />
-
-        {/* ═══════════════════════════════════════════════════════════
-            4 · OPERATIONS MONITORING — 50/50
-            LEFT: Team Live  |  RIGHT: Lead Distribution
-            ═══════════════════════════════════════════════════════════ */}
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2, alignItems: 'stretch' }}>
           <AppCard
             title="Team Live"
             subtitle={`${callingAgents.length} agents · ${teamCounts.active} available · ${teamCounts.onBreak} on break`}
@@ -851,7 +849,7 @@ export default function SupervisorDashboard({ onNavigate }) {
                 User Management
               </Button>
             }
-            contentSx={{ p: 0, overflowX: 'auto' }}
+            contentSx={{ p: 0, overflow: 'auto', maxHeight: 300 }}
           >
             {usersLoading && !usersRaw ? (
               sectionLoading('users')
@@ -861,7 +859,11 @@ export default function SupervisorDashboard({ onNavigate }) {
               <TeamLiveTable rows={teamRows} />
             )}
           </AppCard>
+        </Box>
 
+        {/* Row 3: Lead Distribution | Call Assist Feedback | Applications. Call Assist hides itself when empty,
+            so the columns auto-fill instead of leaving a gap. */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(auto-fit, minmax(300px, 1fr))' }, gap: 2, alignItems: 'stretch' }}>
           <AppCard
             title="Lead Distribution"
             subtitle="Leads by status"
@@ -880,9 +882,9 @@ export default function SupervisorDashboard({ onNavigate }) {
             ) : (
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <ResponsiveContainer width="100%" height={220}>
+                  <ResponsiveContainer width="100%" height={190}>
                     <PieChart>
-                      <Pie data={donutData} cx="50%" cy="50%" innerRadius={55} outerRadius={85} paddingAngle={2} dataKey="value" nameKey="name">
+                      <Pie data={donutData} cx="50%" cy="50%" innerRadius={48} outerRadius={74} paddingAngle={2} dataKey="value" nameKey="name">
                         {donutData.map((entry, index) => (
                           <Cell key={entry.status} fill={STATUS_DONUT_COLORS[index % STATUS_DONUT_COLORS.length]} />
                         ))}
@@ -903,21 +905,18 @@ export default function SupervisorDashboard({ onNavigate }) {
               </Box>
             )}
           </AppCard>
+
+          <CallAssistFeedbackSummary />
+
+          <AppCard
+            title="Applications"
+            subtitle="Application pipeline overview"
+            icon={<AssignmentOutlinedIcon sx={{ fontSize: 16, color: 'primary.main' }} />}
+            contentSx={{ p: 1.25, pb: 0.75 }}
+          >
+            <ApplicationsSummary onNavigate={onNavigate} />
+          </AppCard>
         </Box>
-
-        <CallAssistFeedbackSummary />
-
-        {/* ═══════════════════════════════════════════════════════════
-            5 · APPLICATIONS — FULL WIDTH
-            ═══════════════════════════════════════════════════════════ */}
-        <AppCard
-          title="Applications"
-          subtitle="Application pipeline overview"
-          icon={<AssignmentOutlinedIcon sx={{ fontSize: 16, color: 'primary.main' }} />}
-          contentSx={{ p: 1.25, pb: 0.75 }}
-        >
-          <ApplicationsSummary onNavigate={onNavigate} />
-        </AppCard>
 
       </Box>
     </Box>

@@ -95,96 +95,79 @@ const headCell = {
   borderColor: 'divider',
 };
 
-const CompactSummaryTable = ({ data, maxHeight }) => (
-  <TableContainer sx={{ height: '100%', minHeight: 0, maxHeight, overflowX: 'hidden', overflowY: 'auto' }}>
-    <Table size="small" stickyHeader sx={{ minWidth: 0, width: '100%', tableLayout: 'fixed' }} aria-label="Performance summary">
-      <TableHead>
-        <TableRow>
-          <TableCell sx={{ ...headCell, width: '22%', pl: 1.5, pr: 1 }}>Period</TableCell>
-          {METRICS.map((m) => (
-            <TableCell key={m.key} align="right" sx={{ ...headCell, width: '19.5%', px: 1 }}>
-              <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.375, whiteSpace: 'nowrap' }}>
-                <Box
-                  aria-hidden="true"
-                  sx={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: '4.5px',
-                    flexShrink: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    bgcolor: TONE[m.tone].soft,
-                    color: TONE[m.tone].main,
-                  }}
-                >
-                  {m.icon}
-                </Box>
-                <Box>{m.label}</Box>
-              </Box>
-            </TableCell>
-          ))}
-        </TableRow>
-      </TableHead>
-      <TableBody>
-        {orderPeriods(data?.todayDayKey).map((p) => {
-          const agg = SUMMARY_KEYS.has(p.key);
-          return (
-            <TableRow
-              key={p.key}
-              hover
-              sx={{
-                bgcolor: p.isToday ? 'primary.soft' : agg ? 'action.hover' : 'transparent',
-                ...(p.isToday && { '& > th, & > td': { borderLeft: '2px solid', borderLeftColor: 'primary.main' } }),
-                ...(p.divider && { '& > th, & > td': { borderTop: '1px solid', borderTopColor: 'divider' } }),
-              }}
-            >
+const SHORT_LABEL = {
+  day1: 'Mon', day2: 'Tue', day3: 'Wed', day4: 'Thu', day5: 'Fri', day6: 'Sat',
+  thisWeek: 'This week', lastWeek: 'Last week', thisMonth: 'This month', lastMonth: 'Last month',
+};
+
+// Compact layout: the four metrics are rows and the periods are columns, so the
+// card is ~5 rows tall instead of 11 and uses the width a wide screen has.
+const CompactSummaryTable = ({ data, maxHeight }) => {
+  const periods = orderPeriods(data?.todayDayKey);
+  const todayBg = 'primary.soft';
+  return (
+    <TableContainer sx={{ minHeight: 0, maxHeight, overflowX: 'auto', overflowY: 'auto' }}>
+      <Table size="small" stickyHeader sx={{ minWidth: 720, width: '100%' }} aria-label="Performance summary">
+        <TableHead>
+          <TableRow>
+            <TableCell sx={{ ...headCell, pl: 1.5, pr: 1, verticalAlign: 'middle' }}>Metric</TableCell>
+            {periods.map((p) => (
               <TableCell
-                component="th"
-                scope="row"
+                key={p.key}
+                align="right"
                 sx={{
-                  pl: p.isToday ? 1.25 : 1.5,
-                  pr: 1,
-                  py: 0.55,
-                  fontSize: 12,
-                  fontWeight: p.isToday ? 700 : agg ? 650 : 500,
-                  color: p.isToday ? 'primary.main' : agg ? 'text.primary' : 'text.secondary',
-                  whiteSpace: 'nowrap',
+                  ...headCell, px: 0.75, verticalAlign: 'middle',
+                  ...(p.isToday && { bgcolor: todayBg, color: 'primary.main' }),
+                  ...(p.divider && { borderLeft: '1px solid', borderLeftColor: 'divider' }),
                 }}
               >
-                {p.label}
+                {SHORT_LABEL[p.key] || p.label}
                 {p.isToday && (
-                  <Box component="span" sx={{
-                    ml: 0.625, px: 0.5, py: '1px', borderRadius: '999px', fontSize: 9, fontWeight: 700,
-                    letterSpacing: '0.03em', textTransform: 'uppercase', bgcolor: 'primary.main', color: '#fff',
-                  }}>
+                  <Box component="span" sx={{ ml: 0.5, px: 0.5, py: '1px', borderRadius: '999px', fontSize: 8.5, fontWeight: 700, bgcolor: 'primary.main', color: '#fff' }}>
                     Today
                   </Box>
                 )}
               </TableCell>
-              {METRICS.map((m) => (
-                <TableCell
-                  key={m.key}
-                  align="right"
-                  sx={{
-                    px: 1,
-                    py: 0.55,
-                    fontSize: 12.5,
-                    fontWeight: p.isToday ? 700 : agg ? 650 : 500,
-                    color: p.isToday ? 'primary.main' : agg ? 'text.primary' : 'text.secondary',
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                >
-                  {fmt(data?.[m.key]?.[p.key])}
-                </TableCell>
-              ))}
+            ))}
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {METRICS.map((m) => (
+            <TableRow key={m.key} hover>
+              <TableCell component="th" scope="row" sx={{ pl: 1.5, pr: 1, py: 0.75, fontSize: 12.5, fontWeight: 600, color: 'text.primary', whiteSpace: 'nowrap' }}>
+                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                  <Box aria-hidden="true" sx={{ width: 18, height: 18, borderRadius: '5px', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: TONE[m.tone].soft, color: TONE[m.tone].main }}>
+                    {m.icon}
+                  </Box>
+                  {m.label}
+                </Box>
+              </TableCell>
+              {periods.map((p) => {
+                const agg = SUMMARY_KEYS.has(p.key);
+                return (
+                  <TableCell
+                    key={p.key}
+                    align="right"
+                    sx={{
+                      px: 0.75, py: 0.75, fontSize: 12.5,
+                      fontWeight: p.isToday ? 700 : agg ? 650 : 500,
+                      color: p.isToday ? 'primary.main' : agg ? 'text.primary' : 'text.secondary',
+                      fontVariantNumeric: 'tabular-nums',
+                      ...(p.isToday && { bgcolor: todayBg }),
+                      ...(p.divider && { borderLeft: '1px solid', borderLeftColor: 'divider' }),
+                    }}
+                  >
+                    {fmt(data?.[m.key]?.[p.key])}
+                  </TableCell>
+                );
+              })}
             </TableRow>
-          );
-        })}
-      </TableBody>
-    </Table>
-  </TableContainer>
-);
+          ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
+  );
+};
 
 /* ══════════════════════════════════════════════════════════════════════
    DEFAULT — comfortable table used on the Agent Dashboard.
