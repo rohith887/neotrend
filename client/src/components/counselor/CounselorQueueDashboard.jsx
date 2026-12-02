@@ -86,17 +86,6 @@ const KPI_DEFS = (d) => [
 // Journey order for the strip, and the two callback alerts shown beside it.
 const JOURNEY_KEYS = ['total', 'counseling', 'registration', 'documents', 'payments', 'applications', 'visa'];
 const ALERT_KEYS = ['dueToday', 'overdue'];
-// One-word labels keep the strip on a single row at laptop widths; the full
-// label stays in each tile's tooltip.
-const SHORT_LABEL = {
-  total: 'Total', counseling: 'Counseling', registration: 'Registration', documents: 'Documents',
-  payments: 'Payments', applications: 'Applications', visa: 'Visa', dueToday: 'Due today', overdue: 'Overdue',
-};
-const SHORT_SUB = {
-  total: 'students', counseling: 'in progress', registration: 'active', documents: 'pending',
-  payments: 'pending', applications: 'active', visa: 'in progress', dueToday: 'callbacks', overdue: 'callbacks',
-};
-
 const FOLLOW_UP_TABS = [
   { id: 'overdue',  label: 'Overdue',   icon: <AlarmIcon sx={{ fontSize: 13 }} /> },
   { id: 'today',    label: 'Due Today', icon: <EventAvailableIcon sx={{ fontSize: 13 }} /> },
@@ -133,6 +122,45 @@ function FollowUpRow({ item, onOpen }) {
         <Typography noWrap sx={{ fontSize: 10.5, color: 'text.secondary' }}>{item.referenceId || ''}</Typography>
       </Box>
       <Typography sx={{ fontSize: 10.5, color: 'text.disabled', flexShrink: 0 }}>{fmtDue(item.dueAt)}</Typography>
+    </Box>
+  );
+}
+
+// One KPI card: icon + full label on top (up to two lines), big number at the bottom so
+// numbers line up across a row whether the label takes one line or two.
+function StatCard({ kpi, loading, hot = true, highlight = false, active = false, dense = false, onClick, title }) {
+  const tone = KPI_TONE[hot ? kpi.tone : 'neutral'];
+  const clickable = !!onClick;
+  return (
+    <Box
+      role={clickable ? 'button' : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } : undefined}
+      title={title || kpi.label}
+      sx={{
+        minWidth: 0, px: 1.5, py: 1.25,
+        // `dense` cards sit in a single row (label left, number right) until the 1536px side-by-side layout.
+        minHeight: dense ? { xs: 52, xl: 84 } : 84,
+        display: 'flex', flexDirection: dense ? { xs: 'row', xl: 'column' } : 'column',
+        alignItems: dense ? { xs: 'center', xl: 'stretch' } : 'stretch',
+        justifyContent: 'space-between', gap: 0.75,
+        cursor: clickable ? 'pointer' : 'default',
+        bgcolor: highlight ? 'primary.soft' : active || (hot && kpi.value > 0 && kpi.followUpTab) ? tone.tint : 'background.paper',
+        border: 1, borderColor: active ? tone.color : highlight ? 'primary.border' : 'divider', borderRadius: 1.25,
+        transition: 'border-color 150ms ease, background-color 150ms ease',
+        '&:hover': clickable ? { borderColor: tone.color } : {},
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75 }}>
+        <Box sx={{ color: tone.color, display: 'flex', mt: '1px', flexShrink: 0 }}>{kpi.icon}</Box>
+        <Box sx={{ fontSize: 12, fontWeight: 600, lineHeight: 1.25, color: 'text.secondary', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
+          {kpi.label}
+        </Box>
+      </Box>
+      <Box sx={{ fontSize: 26, fontWeight: 700, lineHeight: 1, fontVariantNumeric: 'tabular-nums', color: loading || (kpi.value > 0 && hot) || highlight ? (hot && kpi.value > 0 && kpi.followUpTab ? tone.color : 'text.primary') : 'text.disabled' }}>
+        {loading ? '…' : kpi.value}
+      </Box>
     </Box>
   );
 }
@@ -386,92 +414,59 @@ export default function CounselorQueueDashboard({
         </PrimaryButton>
       </Box>
 
-      {/* ── Student journey strip: Total, then the stages in order, then the two
-             callback alerts. Same numbers and deep links as the old nine tiles. ── */}
-      <Box sx={{ mb: 1.5, flexShrink: 0, display: 'flex', alignItems: 'stretch', flexWrap: 'wrap', gap: 1 }} aria-label="Counseling workload">
-        <Box sx={{ flex: '1 1 480px', minWidth: 0, display: 'flex', flexWrap: 'wrap', border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper', overflow: 'hidden' }}>
-          {JOURNEY_KEYS.map((key, index) => {
-            const kpi = kpiByKey[key];
-            if (!kpi) return null;
-            const tone = KPI_TONE[kpi.tone];
-            const clickable = !!kpi.deepLink;
-            const handleClick = () => onNavigate?.('my-students', kpi.deepLink);
-            const isTotal = key === 'total';
-            return (
-              <Box
-                key={key}
-                role={clickable ? 'button' : undefined}
-                tabIndex={clickable ? 0 : undefined}
-                onClick={clickable ? handleClick : undefined}
-                onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClick(); } } : undefined}
-                title={clickable ? `Open My Students filtered by ${kpi.label.toLowerCase()}` : kpi.label}
-                sx={{
-                  flex: '1 1 84px', minWidth: 0, px: 1.25, py: 1,
-                  cursor: clickable ? 'pointer' : 'default',
-                  bgcolor: isTotal ? 'primary.soft' : 'transparent',
-                  borderLeft: index === 0 ? 'none' : '1px solid', borderColor: 'divider',
-                  transition: 'background-color 150ms ease',
-                  '&:hover': clickable ? { bgcolor: 'action.hover' } : {},
-                }}
-              >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, color: tone.color }}>
-                  {kpi.icon}
-                  <Box sx={{ fontSize: 11.5, fontWeight: 600, color: 'text.secondary', lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{SHORT_LABEL[key]}</Box>
-                </Box>
-                <Box sx={{ mt: 0.4, display: 'flex', alignItems: 'baseline', gap: 0.6 }}>
-                  <Box sx={{ fontSize: 22, fontWeight: 700, lineHeight: 1.05, fontVariantNumeric: 'tabular-nums', color: kpi.value || (dashboardLoading && !visibleDashboard) ? 'text.primary' : 'text.disabled' }}>
-                    {dashboardLoading && !visibleDashboard ? '…' : kpi.value}
-                  </Box>
-                  <Box sx={{ fontSize: 10.5, color: 'text.disabled', whiteSpace: 'nowrap' }}>{SHORT_SUB[key]}</Box>
-                </Box>
-              </Box>
-            );
-          })}
+      {/* ── KPIs: the student journey in order, and the callback alerts, as two labelled groups ── */}
+      <Box sx={{ mb: 1.5, flexShrink: 0, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', xl: 'minmax(0, 7fr) minmax(0, 2fr)' }, gap: 1.25 }} aria-label="Counseling workload">
+        <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper', px: 1.25, pt: 1, pb: 1.25, minWidth: 0 }}>
+          <Typography sx={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'text.disabled', mb: 0.75 }}>Student journey</Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(7, minmax(0, 1fr))' }, gap: 1 }}>
+            {JOURNEY_KEYS.map((key) => {
+              const kpi = kpiByKey[key];
+              if (!kpi) return null;
+              return (
+                <StatCard
+                  key={key}
+                  kpi={kpi}
+                  loading={dashboardLoading && !visibleDashboard}
+                  highlight={key === 'total'}
+                  onClick={kpi.deepLink ? () => onNavigate?.('my-students', kpi.deepLink) : undefined}
+                  title={kpi.deepLink ? `Open My Students filtered by ${kpi.label.toLowerCase()}` : kpi.label}
+                />
+              );
+            })}
+          </Box>
         </Box>
-        <Box sx={{ display: 'flex', gap: 1, flex: '0 0 auto' }}>
-          {ALERT_KEYS.map((key) => {
-            const kpi = kpiByKey[key];
-            if (!kpi) return null;
-            const hot = kpi.value > 0;
-            const tone = KPI_TONE[hot ? kpi.tone : 'neutral'];
-            const active = sideTab === 'followups' && followUpTab === kpi.followUpTab;
-            return (
-              <Box
-                key={key}
-                role="button"
-                tabIndex={0}
-                onClick={() => showFollowUps(kpi.followUpTab)}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showFollowUps(kpi.followUpTab); } }}
-                title={`View ${kpi.label.toLowerCase()} in Follow-up Queue`}
-                sx={{
-                  display: 'flex', alignItems: 'center', gap: 1, px: 1.25, py: 1, minWidth: 124, cursor: 'pointer',
-                  border: 1, borderColor: active || hot ? tone.color : 'divider', borderRadius: 1.5,
-                  bgcolor: hot ? tone.tint : 'background.paper',
-                  transition: 'border-color 150ms ease, background-color 150ms ease',
-                  '&:hover': { borderColor: tone.color },
-                }}
-              >
-                <Box sx={{ color: tone.color, display: 'flex' }}>{kpi.icon}</Box>
-                <Box sx={{ minWidth: 0 }}>
-                  <Box sx={{ fontSize: 22, fontWeight: 700, lineHeight: 1.05, color: hot ? tone.color : 'text.disabled', fontVariantNumeric: 'tabular-nums' }}>
-                    {dashboardLoading && !visibleDashboard ? '…' : kpi.value}
-                  </Box>
-                  <Box sx={{ fontSize: 11, fontWeight: 600, color: 'text.secondary', lineHeight: 1.2, whiteSpace: 'nowrap' }}>{SHORT_LABEL[key]} <Box component="span" sx={{ fontWeight: 400, color: 'text.disabled' }}>{SHORT_SUB[key]}</Box></Box>
-                </Box>
-              </Box>
-            );
-          })}
+        <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper', px: 1.25, pt: 1, pb: 1.25, minWidth: 0,
+          display: { xs: 'block', lg: 'flex', xl: 'block' }, alignItems: 'center', gap: 2 }}>
+          <Typography sx={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'text.disabled', mb: { xs: 0.75, lg: 0, xl: 0.75 } }}>Callbacks</Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(2, minmax(0, 220px))', xl: 'repeat(2, minmax(0, 1fr))' }, gap: 1 }}>
+            {ALERT_KEYS.map((key) => {
+              const kpi = kpiByKey[key];
+              if (!kpi) return null;
+              return (
+                <StatCard
+                  key={key}
+                  kpi={kpi}
+                  loading={dashboardLoading && !visibleDashboard}
+                  hot={kpi.value > 0}
+                  dense
+                  active={sideTab === 'followups' && followUpTab === kpi.followUpTab}
+                  onClick={() => showFollowUps(kpi.followUpTab)}
+                  title={`View ${kpi.label.toLowerCase()} in Follow-up Queue`}
+                />
+              );
+            })}
+          </Box>
         </Box>
       </Box>
 
-      {/* ── Work area: Needs Attention (main list) beside a tabbed Follow-ups / My Tasks
-             card on wide screens; stacked below 1536px. Performance sits underneath. ── */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', xl: 'minmax(0, 2fr) minmax(0, 1fr)' }, gap: 1.25, alignItems: 'start', flexShrink: 0, mb: 1.25 }}>
-        <NeedsAttention data={visibleDashboard?.attention} loading={dashboardLoading} error={dashboardError}
+      {/* ── Work area: Needs Attention is the main list and gets the full width its table needs.
+             Below it, Follow-ups / My Tasks sit beside Performance on wide screens (>=1536px). ── */}
+      <NeedsAttention data={visibleDashboard?.attention} loading={dashboardLoading} error={dashboardError}
           pending={dashboard?.attentionRequestKey !== attentionKey} priority={attentionPriority}
           onFilter={priority => setAttentionQuery({ page: 1, priority })}
           onRetry={() => refetchDashboard().catch(() => {})} onPage={page => setAttentionQuery({ page, priority: attentionPriority })} onNavigate={onNavigate} callActive={callActive} />
 
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', xl: 'minmax(0, 2fr) minmax(0, 3fr)' }, gap: 1.25, alignItems: 'start', flexShrink: 0 }}>
         <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper', overflow: 'hidden' }}>
           <Box role="tablist" aria-label="Follow-ups and tasks" sx={{ display: 'flex', borderBottom: '1px solid', borderColor: 'divider', flexShrink: 0 }}>
             {[
@@ -567,9 +562,7 @@ export default function CounselorQueueDashboard({
             </Box>
           )}
         </Box>
-      </Box>
 
-      <Box sx={{ flexShrink: 0 }}>
         <PerformanceSummaryTable data={report} loading={reportLoading} subtitle="Your own call activity" compact />
       </Box>
     </Box>
