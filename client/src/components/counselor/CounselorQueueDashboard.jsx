@@ -83,6 +83,20 @@ const KPI_DEFS = (d) => [
   { key: 'overdue',      label: 'Overdue Callbacks',      icon: <PhoneMissedIcon sx={{ fontSize: 16 }} />,   tone: 'danger',  value: d.followUps?.overdue ?? 0, followUpTab: 'overdue' },
 ];
 
+// Journey order for the strip, and the two callback alerts shown beside it.
+const JOURNEY_KEYS = ['total', 'counseling', 'registration', 'documents', 'payments', 'applications', 'visa'];
+const ALERT_KEYS = ['dueToday', 'overdue'];
+// One-word labels keep the strip on a single row at laptop widths; the full
+// label stays in each tile's tooltip.
+const SHORT_LABEL = {
+  total: 'Total', counseling: 'Counseling', registration: 'Registration', documents: 'Documents',
+  payments: 'Payments', applications: 'Applications', visa: 'Visa', dueToday: 'Due today', overdue: 'Overdue',
+};
+const SHORT_SUB = {
+  total: 'students', counseling: 'in progress', registration: 'active', documents: 'pending',
+  payments: 'pending', applications: 'active', visa: 'in progress', dueToday: 'callbacks', overdue: 'callbacks',
+};
+
 const FOLLOW_UP_TABS = [
   { id: 'overdue',  label: 'Overdue',   icon: <AlarmIcon sx={{ fontSize: 13 }} /> },
   { id: 'today',    label: 'Due Today', icon: <EventAvailableIcon sx={{ fontSize: 13 }} /> },
@@ -167,7 +181,7 @@ const attentionDate = (value, timezone) => new Intl.DateTimeFormat('en-GB', {
 }).format(new Date(value));
 
 function NeedsAttention({ data, loading, error, pending, priority, onFilter, onRetry, onPage, onNavigate, callActive }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   const panelId = useId();
   const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const timezone = data?.timezone || 'Asia/Kolkata';
@@ -336,6 +350,21 @@ export default function CounselorQueueDashboard({
   );
 
   const kpis = useMemo(() => KPI_DEFS(visibleDashboard || {}), [visibleDashboard]);
+  const kpiByKey = useMemo(() => Object.fromEntries(kpis.map((k) => [k.key, k])), [kpis]);
+  const [sideTab, setSideTab] = useState('followups');
+  const showFollowUps = (tab) => { setFollowUpTab(tab); setSideTab('followups'); };
+
+  // One-line summary of what needs doing today, from the same counts Needs Attention uses.
+  const byPriority = visibleDashboard?.attention?.summary?.byPriority || {};
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const headline = typeof visibleDashboard?.readyToFetchStudents === 'number'
+    ? [
+      plural(visibleDashboard.readyToFetchStudents, 'student ready to fetch', 'students ready to fetch'),
+      byPriority.overdue ? `${byPriority.overdue} overdue` : null,
+      byPriority.blocker ? plural(byPriority.blocker, 'stage requirement', 'stage requirements') : null,
+      byPriority.inactive ? `${byPriority.inactive} inactive` : null,
+    ].filter(Boolean).join(' · ')
+    : 'Workload across every student at the counseling stage';
 
   return (
     <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', overflowY: 'auto', p: { xs: 1.5, md: 2 } }}>
@@ -344,9 +373,7 @@ export default function CounselorQueueDashboard({
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 1.5, flexShrink: 0, flexWrap: 'wrap' }}>
         <Box>
           <Typography sx={{ fontSize: 17, fontWeight: 700, color: 'text.primary', letterSpacing: '-0.01em' }}>Counseling Queue</Typography>
-          <Typography sx={{ fontSize: 12.5, color: 'text.secondary', mt: 0.25 }}>{typeof visibleDashboard?.readyToFetchStudents === 'number'
-            ? `${visibleDashboard.readyToFetchStudents} students ready to fetch. Continue ongoing cases from My Students.`
-            : 'Workload across every student at the counseling stage'}</Typography>
+          <Typography sx={{ fontSize: 12.5, color: 'text.secondary', mt: 0.25 }}>{headline}</Typography>
         </Box>
         <PrimaryButton
           startIcon={<CallReceivedIcon sx={{ fontSize: 14 }} />}
@@ -359,47 +386,77 @@ export default function CounselorQueueDashboard({
         </PrimaryButton>
       </Box>
 
-      {/* ── KPI row ── */}
-      <Box sx={{ mb: 1.5, flexShrink: 0 }} aria-label="Counseling workload">
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', lg: 'repeat(9, 1fr)' }, gap: { xs: 0.75, sm: 1 } }}>
-          {kpis.map((kpi) => {
-            // Alarm colours only when there is something to act on.
-            const tone = KPI_TONE[!kpi.value && ['danger', 'warning'].includes(kpi.tone) ? 'neutral' : kpi.tone];
-            const clickable = !!kpi.deepLink || !!kpi.followUpTab;
-            const handleClick = () => {
-              if (kpi.deepLink) onNavigate?.('my-students', kpi.deepLink);
-              else if (kpi.followUpTab) setFollowUpTab(kpi.followUpTab);
-            };
-            const active = kpi.followUpTab ? followUpTab === kpi.followUpTab : false;
+      {/* ── Student journey strip: Total, then the stages in order, then the two
+             callback alerts. Same numbers and deep links as the old nine tiles. ── */}
+      <Box sx={{ mb: 1.5, flexShrink: 0, display: 'flex', alignItems: 'stretch', flexWrap: 'wrap', gap: 1 }} aria-label="Counseling workload">
+        <Box sx={{ flex: '1 1 480px', minWidth: 0, display: 'flex', flexWrap: 'wrap', border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper', overflow: 'hidden' }}>
+          {JOURNEY_KEYS.map((key, index) => {
+            const kpi = kpiByKey[key];
+            if (!kpi) return null;
+            const tone = KPI_TONE[kpi.tone];
+            const clickable = !!kpi.deepLink;
+            const handleClick = () => onNavigate?.('my-students', kpi.deepLink);
+            const isTotal = key === 'total';
             return (
               <Box
-                key={kpi.key}
+                key={key}
                 role={clickable ? 'button' : undefined}
                 tabIndex={clickable ? 0 : undefined}
                 onClick={clickable ? handleClick : undefined}
                 onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClick(); } } : undefined}
-                title={kpi.deepLink ? `Open My Students filtered by ${kpi.label.toLowerCase()}` : kpi.followUpTab ? `View ${kpi.label.toLowerCase()} in Follow-up Queue` : kpi.label}
+                title={clickable ? `Open My Students filtered by ${kpi.label.toLowerCase()}` : kpi.label}
                 sx={{
-                  position: 'relative', display: 'flex', alignItems: 'center', gap: { xs: 1, lg: 0.75 },
-                  pl: { xs: 1.25, lg: 1 }, pr: { xs: 1, lg: 0.75 }, py: 1, minWidth: 0, minHeight: 60,
+                  flex: '1 1 84px', minWidth: 0, px: 1.25, py: 1,
                   cursor: clickable ? 'pointer' : 'default',
-                  bgcolor: active ? tone.tint : 'background.paper',
-                  border: '1px solid', borderColor: active ? tone.color : 'divider',
-                  borderRadius: 1.25,
-                  transition: 'border-color 150ms ease, background-color 150ms ease',
-                  '&:hover': clickable ? { bgcolor: 'action.hover', borderColor: 'text.disabled' } : {},
+                  bgcolor: isTotal ? 'primary.soft' : 'transparent',
+                  borderLeft: index === 0 ? 'none' : '1px solid', borderColor: 'divider',
+                  transition: 'background-color 150ms ease',
+                  '&:hover': clickable ? { bgcolor: 'action.hover' } : {},
                 }}
               >
-                <Box sx={{ width: 28, height: 28, borderRadius: '7px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: tone.tint, color: tone.color }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, color: tone.color }}>
                   {kpi.icon}
+                  <Box sx={{ fontSize: 11.5, fontWeight: 600, color: 'text.secondary', lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{SHORT_LABEL[key]}</Box>
                 </Box>
-                <Box sx={{ minWidth: 0 }}>
-                  <Box sx={{ fontSize: { xs: 18, sm: 20 }, fontWeight: 700, lineHeight: 1.02, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
+                <Box sx={{ mt: 0.4, display: 'flex', alignItems: 'baseline', gap: 0.6 }}>
+                  <Box sx={{ fontSize: 22, fontWeight: 700, lineHeight: 1.05, fontVariantNumeric: 'tabular-nums', color: kpi.value || (dashboardLoading && !visibleDashboard) ? 'text.primary' : 'text.disabled' }}>
                     {dashboardLoading && !visibleDashboard ? '…' : kpi.value}
                   </Box>
-                  <Box sx={{ mt: 0.3, fontSize: { xs: 10, sm: 10.5, lg: 10 }, fontWeight: 500, lineHeight: 1.2, color: 'text.secondary', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
-                    {kpi.label}
+                  <Box sx={{ fontSize: 10.5, color: 'text.disabled', whiteSpace: 'nowrap' }}>{SHORT_SUB[key]}</Box>
+                </Box>
+              </Box>
+            );
+          })}
+        </Box>
+        <Box sx={{ display: 'flex', gap: 1, flex: '0 0 auto' }}>
+          {ALERT_KEYS.map((key) => {
+            const kpi = kpiByKey[key];
+            if (!kpi) return null;
+            const hot = kpi.value > 0;
+            const tone = KPI_TONE[hot ? kpi.tone : 'neutral'];
+            const active = sideTab === 'followups' && followUpTab === kpi.followUpTab;
+            return (
+              <Box
+                key={key}
+                role="button"
+                tabIndex={0}
+                onClick={() => showFollowUps(kpi.followUpTab)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showFollowUps(kpi.followUpTab); } }}
+                title={`View ${kpi.label.toLowerCase()} in Follow-up Queue`}
+                sx={{
+                  display: 'flex', alignItems: 'center', gap: 1, px: 1.25, py: 1, minWidth: 124, cursor: 'pointer',
+                  border: 1, borderColor: active || hot ? tone.color : 'divider', borderRadius: 1.5,
+                  bgcolor: hot ? tone.tint : 'background.paper',
+                  transition: 'border-color 150ms ease, background-color 150ms ease',
+                  '&:hover': { borderColor: tone.color },
+                }}
+              >
+                <Box sx={{ color: tone.color, display: 'flex' }}>{kpi.icon}</Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Box sx={{ fontSize: 22, fontWeight: 700, lineHeight: 1.05, color: hot ? tone.color : 'text.disabled', fontVariantNumeric: 'tabular-nums' }}>
+                    {dashboardLoading && !visibleDashboard ? '…' : kpi.value}
                   </Box>
+                  <Box sx={{ fontSize: 11, fontWeight: 600, color: 'text.secondary', lineHeight: 1.2, whiteSpace: 'nowrap' }}>{SHORT_LABEL[key]} <Box component="span" sx={{ fontWeight: 400, color: 'text.disabled' }}>{SHORT_SUB[key]}</Box></Box>
                 </Box>
               </Box>
             );
@@ -407,99 +464,113 @@ export default function CounselorQueueDashboard({
         </Box>
       </Box>
 
-      {/* ── Performance Summary — full width, same pattern as the Supervisor
-             Dashboard (KPI row, then a full-width Performance Summary row,
-             then a 50/50 row of the two remaining panels below it). ── */}
-      <NeedsAttention data={visibleDashboard?.attention} loading={dashboardLoading} error={dashboardError}
-        pending={dashboard?.attentionRequestKey !== attentionKey} priority={attentionPriority}
-        onFilter={priority => setAttentionQuery({ page: 1, priority })}
-        onRetry={() => refetchDashboard().catch(() => {})} onPage={page => setAttentionQuery({ page, priority: attentionPriority })} onNavigate={onNavigate} callActive={callActive} />
+      {/* ── Work area: Needs Attention (main list) beside a tabbed Follow-ups / My Tasks
+             card on wide screens; stacked below 1536px. Performance sits underneath. ── */}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', xl: 'minmax(0, 2fr) minmax(0, 1fr)' }, gap: 1.25, alignItems: 'start', flexShrink: 0, mb: 1.25 }}>
+        <NeedsAttention data={visibleDashboard?.attention} loading={dashboardLoading} error={dashboardError}
+          pending={dashboard?.attentionRequestKey !== attentionKey} priority={attentionPriority}
+          onFilter={priority => setAttentionQuery({ page: 1, priority })}
+          onRetry={() => refetchDashboard().catch(() => {})} onPage={page => setAttentionQuery({ page, priority: attentionPriority })} onNavigate={onNavigate} callActive={callActive} />
 
-      <Box sx={{ flexShrink: 0, mb: 1.25 }}>
-        <PerformanceSummaryTable data={report} loading={reportLoading} subtitle="Your own call activity" compact />
-      </Box>
-
-      {/* ── Follow-up Queue | My Tasks — 50/50, same as Supervisor
-             Dashboard's Team Live | Lead Distribution row. ── */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.25, alignItems: 'stretch', flexShrink: 0 }}>
-        {/* ── Follow-up Queue — same data (fetchCallbacks) the standalone
-               Follow-ups page uses, already loaded by the parent for Fetch
-               Student; no new request. ── */}
-        <Box sx={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper', overflow: 'hidden' }}>
-          <Box sx={{ px: 1.25, py: 0.75, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
-            <EventNoteIcon sx={{ fontSize: 15, color: 'primary.main' }} />
-            <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'text.primary' }}>Follow-up Queue</Typography>
-          </Box>
-          <Box sx={{ display: 'flex', gap: 0.5, px: 1, pt: 0.75, flexShrink: 0 }}>
-            {FOLLOW_UP_TABS.map((t) => {
-              const active = followUpTab === t.id;
-              const count = (cbs[t.id] || []).length;
+        <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper', overflow: 'hidden' }}>
+          <Box role="tablist" aria-label="Follow-ups and tasks" sx={{ display: 'flex', borderBottom: '1px solid', borderColor: 'divider', flexShrink: 0 }}>
+            {[
+              { id: 'followups', label: 'Follow-ups', icon: <EventNoteIcon sx={{ fontSize: 15 }} />, count: (cbs.overdue || []).length + (cbs.today || []).length },
+              { id: 'tasks', label: 'My Tasks', icon: <ChecklistIcon sx={{ fontSize: 15 }} />, count: taskRows.length },
+            ].map((t) => {
+              const active = sideTab === t.id;
               return (
-                <Box
+                <ButtonBase
                   key={t.id}
-                  role="button" tabIndex={0}
-                  onClick={() => setFollowUpTab(t.id)}
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSideTab(t.id)}
                   sx={{
-                    display: 'inline-flex', alignItems: 'center', gap: 0.375,
-                    px: 0.875, py: 0.375, borderRadius: '999px', cursor: 'pointer',
-                    border: 1, borderColor: active ? 'primary.main' : 'divider',
-                    bgcolor: active ? 'primary.soft' : 'transparent',
+                    flex: 1, gap: 0.75, py: 1, fontSize: 12.5, fontWeight: 700,
                     color: active ? 'primary.main' : 'text.secondary',
-                    fontSize: 11, fontWeight: 600,
+                    borderBottom: '2px solid', borderColor: active ? 'primary.main' : 'transparent',
+                    '&:hover': { bgcolor: 'action.hover' },
                   }}
                 >
                   {t.icon}
                   {t.label}
-                  <Box component="span" sx={{ color: 'text.disabled' }}>({count})</Box>
-                </Box>
+                  <Box component="span" sx={{ fontSize: 11, fontWeight: 600, color: t.count ? 'text.primary' : 'text.disabled' }}>{t.count}</Box>
+                </ButtonBase>
               );
             })}
           </Box>
-          <Box sx={{ flex: 1, minHeight: 0, mt: 0.5 }}>
-            {callbacksLoading ? (
-              <Typography sx={{ fontSize: 11.5, color: 'text.disabled', p: 1.5 }}>Loading…</Typography>
-            ) : followUpItems.length === 0 ? (
-              <Box sx={{ textAlign: 'center', py: 3 }}>
-                <Typography sx={{ fontSize: 12, color: 'text.disabled' }}>
-                  No {followUpTab === 'today' ? 'callbacks due today' : followUpTab} follow-ups.
-                </Typography>
-              </Box>
-            ) : (
-              followUpItems.map((item) => (
-                <FollowUpRow key={item.id ?? item._id ?? item.leadId ?? item.studentName} item={item} onOpen={onOpenStudent} />
-              ))
-            )}
-          </Box>
-        </Box>
 
-        {/* ── My Tasks — the same Task model behind Supervisor's SLA-breach
-               alerts, scoped to this counselor's own assignments. ── */}
-        <Box sx={{ minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper', overflow: 'hidden' }}>
-          <Box sx={{ px: 1.25, py: 0.75, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
-            <ChecklistIcon sx={{ fontSize: 15, color: 'primary.main' }} />
-            <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'text.primary' }}>My Tasks</Typography>
-            <Box sx={{ flex: 1 }} />
-            <Typography sx={{ fontSize: 11, color: 'text.disabled' }}>{taskRows.length}</Typography>
-          </Box>
-          <Box sx={{ flex: 1, minHeight: 0 }}>
-            {tasksLoading ? (
-              <Typography sx={{ fontSize: 11.5, color: 'text.disabled', p: 1.5 }}>Loading…</Typography>
-            ) : tasksError && !myTasks ? (
-              <Box role="alert" sx={{ textAlign: 'center', py: 3, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
-                <Typography sx={{ fontSize: 12, color: 'error.main' }}>Could not load your tasks.</Typography>
-                <SecondaryButton size="small" onClick={() => refetchTasks().catch(() => {})}>Retry</SecondaryButton>
+          {sideTab === 'followups' ? (
+            <>
+              <Box sx={{ display: 'flex', gap: 0.5, px: 1, pt: 0.75, flexShrink: 0, flexWrap: 'wrap' }}>
+                {FOLLOW_UP_TABS.map((t) => {
+                  const active = followUpTab === t.id;
+                  const count = (cbs[t.id] || []).length;
+                  return (
+                    <Box
+                      key={t.id}
+                      role="button" tabIndex={0}
+                      onClick={() => setFollowUpTab(t.id)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFollowUpTab(t.id); } }}
+                      sx={{
+                        display: 'inline-flex', alignItems: 'center', gap: 0.375,
+                        px: 0.875, py: 0.375, borderRadius: '999px', cursor: 'pointer',
+                        border: 1, borderColor: active ? 'primary.main' : 'divider',
+                        bgcolor: active ? 'primary.soft' : 'transparent',
+                        color: active ? 'primary.main' : 'text.secondary',
+                        fontSize: 11, fontWeight: 600,
+                      }}
+                    >
+                      {t.icon}
+                      {t.label}
+                      <Box component="span" sx={{ color: 'text.disabled' }}>({count})</Box>
+                    </Box>
+                  );
+                })}
               </Box>
-            ) : taskRows.length === 0 ? (
-              <Box sx={{ textAlign: 'center', py: 3 }}>
-                <Typography sx={{ fontSize: 12, color: 'text.disabled' }}>No open tasks.</Typography>
+              <Box sx={{ maxHeight: 360, overflowY: 'auto', mt: 0.5 }}>
+                {callbacksLoading ? (
+                  <Typography sx={{ fontSize: 11.5, color: 'text.disabled', p: 1.5 }}>Loading…</Typography>
+                ) : followUpItems.length === 0 ? (
+                  <Box sx={{ textAlign: 'center', py: 3 }}>
+                    <Typography sx={{ fontSize: 12, color: 'text.disabled' }}>
+                      No {followUpTab === 'today' ? 'callbacks due today' : followUpTab} follow-ups.
+                    </Typography>
+                  </Box>
+                ) : (
+                  followUpItems.map((item) => (
+                    <FollowUpRow key={item.id ?? item._id ?? item.leadId ?? item.studentName} item={item} onOpen={onOpenStudent} />
+                  ))
+                )}
               </Box>
-            ) : (
-              taskRows.map((task) => (
-                <TaskRow key={task.id} task={task} onDone={handleTaskDone} completing={completingTaskId === task.id} />
-              ))
-            )}
-          </Box>
+            </>
+          ) : (
+            /* My Tasks: the same Task model behind Supervisor's SLA-breach alerts,
+               scoped to this counselor's own assignments. */
+            <Box sx={{ maxHeight: 400, overflowY: 'auto' }}>
+              {tasksLoading ? (
+                <Typography sx={{ fontSize: 11.5, color: 'text.disabled', p: 1.5 }}>Loading…</Typography>
+              ) : tasksError && !myTasks ? (
+                <Box role="alert" sx={{ textAlign: 'center', py: 3, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+                  <Typography sx={{ fontSize: 12, color: 'error.main' }}>Could not load your tasks.</Typography>
+                  <SecondaryButton size="small" onClick={() => refetchTasks().catch(() => {})}>Retry</SecondaryButton>
+                </Box>
+              ) : taskRows.length === 0 ? (
+                <Box sx={{ textAlign: 'center', py: 3 }}>
+                  <Typography sx={{ fontSize: 12, color: 'text.disabled' }}>No open tasks.</Typography>
+                </Box>
+              ) : (
+                taskRows.map((task) => (
+                  <TaskRow key={task.id} task={task} onDone={handleTaskDone} completing={completingTaskId === task.id} />
+                ))
+              )}
+            </Box>
+          )}
         </Box>
+      </Box>
+
+      <Box sx={{ flexShrink: 0 }}>
+        <PerformanceSummaryTable data={report} loading={reportLoading} subtitle="Your own call activity" compact />
       </Box>
     </Box>
   );

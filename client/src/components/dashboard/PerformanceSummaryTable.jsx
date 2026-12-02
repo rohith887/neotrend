@@ -66,6 +66,22 @@ const fmt = (n) => (n ?? 0).toLocaleString('en-GB');
 // Comfortable cells — the Agent Dashboard default.
 const baseCell = { px: 1.75, py: 0.875, fontSize: 13.5, lineHeight: 1.25 };
 
+// Compact mode lays the table out as 4 metric rows x 10 period columns, so its placeholder
+// matches that shape and the card does not jump in height when the data arrives.
+const CompactSummarySkeleton = () => (
+  <Box sx={{ px: 1.5, py: 1 }} role="status" aria-label="Loading performance summary">
+    <Skeleton variant="text" sx={{ fontSize: 10, width: '100%' }} />
+    {METRICS.map((m) => (
+      <Box key={m.key} sx={{ display: 'flex', alignItems: 'center', gap: 1, height: 35 }}>
+        <Skeleton variant="text" width={130} sx={{ fontSize: 12.5, flexShrink: 0 }} />
+        <Box sx={{ flex: 1, display: 'flex', justifyContent: 'space-between', gap: 1 }}>
+          {PERIODS.map((p) => <Skeleton key={p.key} variant="text" width={22} sx={{ fontSize: 12.5 }} />)}
+        </Box>
+      </Box>
+    ))}
+  </Box>
+);
+
 const SummarySkeleton = () => (
   <Box sx={{ px: 2, py: 1 }} role="status" aria-label="Loading performance summary">
     {PERIODS.map((p) => (
@@ -293,7 +309,7 @@ function PerformanceSummaryTable({ data = null, loading = false, actions, tableM
       contentSx={compact ? { p: 0 } : cohesive ? { p: 0, pt: '12px', display: 'flex', flexDirection: 'column', minHeight: 0 } : undefined}
     >
       {loading ? (
-        <SummarySkeleton />
+        compact ? <CompactSummarySkeleton /> : <SummarySkeleton />
       ) : error && !data ? (
         <Box role="alert" sx={{ textAlign: 'center', py: 3, px: 1.5 }}>
           <Typography sx={{ fontSize: 13, color: 'error.main', fontWeight: 600 }}>Could not load your performance summary</Typography>
