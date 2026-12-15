@@ -22,7 +22,7 @@ const run = (err) => {
 test('unexpected error (TypeError) -> 500, generic message + requestId, real error only in the log', () => {
   const { res, logged } = run(new TypeError("Cannot read properties of undefined (reading 'name')"));
   assert.equal(res.statusCode, 500);
-  assert.equal(res.body.message, 'Something went wrong. Please try again.');
+  assert.equal(res.body.message, 'Something went wrong. Please try again, or contact the admin team if it keeps happening.');
   assert.match(res.body.requestId, /^[0-9a-f]{8}$/);
   assert.equal(res.headers['x-request-id'], res.body.requestId);
   assert.ok(!JSON.stringify(res.body).includes('Cannot read properties'));
@@ -32,10 +32,43 @@ test('unexpected error (TypeError) -> 500, generic message + requestId, real err
 });
 
 test('unexpected driver-style error with its own code -> generic body, no code leaked', () => {
-  const err = Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:27017'), { name: 'MongoNetworkError', code: 'ECONNREFUSED' });
+  const err = Object.assign(new Error('Cannot read the cursor'), { name: 'MongoServerError', code: 'ECONNREFUSED' });
   const { res } = run(err);
   assert.equal(res.statusCode, 500);
   assert.deepEqual(Object.keys(res.body).sort(), ['message', 'requestId', 'success']);
+});
+
+test('database unreachable -> 503 "temporarily unavailable", retryable, real cause only in the log', () => {
+  const errs = [
+    Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:27017'), { name: 'MongoNetworkError', code: 'ECONNREFUSED' }),
+    Object.assign(new Error('Server selection timed out after 30000 ms'), { name: 'MongooseServerSelectionError' }),
+    new Error('Operation `leads.find()` buffering timed out after 10000ms'),
+  ];
+  for (const err of errs) {
+    const { res, logged } = run(err);
+    assert.equal(res.statusCode, 503);
+    assert.match(res.body.message, /temporarily unavailable/);
+    assert.match(res.body.message, /admin team/);
+    assert.equal(res.body.code, 'SERVICE_UNAVAILABLE');
+    assert.equal(res.body.retryable, true);
+    assert.match(res.body.requestId, /^[0-9a-f]{8}$/);
+    assert.ok(!JSON.stringify(res.body).includes('10.0.0.5'), 'no internal address in the reply');
+    assert.ok(logged.includes(err.message), 'the real cause is logged');
+  }
+});
+
+test('a failure after a reply was already sent never writes a second response', () => {
+  const res = {
+    headersSent: true,
+    status() { throw new Error('must not write'); },
+    set() { throw new Error('must not write'); },
+    json() { throw new Error('must not write'); },
+  };
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    assert.doesNotThrow(() => errorHandler(new Error('late failure'), { method: 'POST', originalUrl: '/api/x' }, res, () => { throw new Error('must not call next'); }));
+  } finally { console.error = originalError; }
 });
 
 test('operational 502 and 503 keep their message and also carry a requestId', () => {

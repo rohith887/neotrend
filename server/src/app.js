@@ -7,6 +7,7 @@ const config = require('./config');
 const routes = require('./routes');
 const { errorHandler } = require('./middleware/errorHandler');
 const { rejectOperatorKeys } = require('./middleware/rejectOperatorKeys');
+const { requestTimeout } = require('./middleware/requestTimeout');
 const systemLogMiddleware = require('./middleware/systemLogMiddleware');
 const ApiError = require('./utils/ApiError');
 const { trustProxySetting } = require('./utils/trustProxy');
@@ -34,6 +35,8 @@ app.use(express.urlencoded({ extended: true }));
 app.use(rejectOperatorKeys);
 
 if (config.nodeEnv !== 'test') app.use(morgan('dev'));
+// Unanswered after 60 s (3 min for imports/uploads): reply with a clear "taking too long" message.
+app.use('/api', requestTimeout);
 
 // Audit trail — records every /api request into the SystemLog store.
 app.use(systemLogMiddleware);
