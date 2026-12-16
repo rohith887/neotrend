@@ -8,6 +8,7 @@ import SendIcon from '@mui/icons-material/Send';
 import AlternateEmailIcon from '@mui/icons-material/AlternateEmail';
 import { addCounselorNote, fetchCounselorNotes } from '../../api/leads.js';
 import { fetchSupervisorUsers } from '../../api/supervisor.js';
+import RemarkText, { BulletsSwitch, useBulletsPref } from '../RemarkText.jsx';
 
 /* ==========================================================================
    SUPERVISOR DISPOSITION PANEL — LEFT 35% of the Supervisor workspace.
@@ -53,6 +54,7 @@ function SectionHeader({ icon, title }) {
 
 export default function SupervisorDispositionPanel({ lead, interactions = [] }) {
   const [notes, setNotes] = useState([]);
+  const [bulletsOn, changeBullets] = useBulletsPref();
   const [, setLoadingNotes] = useState(false);
   const [noteError, setNoteError] = useState(null);
 
@@ -333,7 +335,10 @@ export default function SupervisorDispositionPanel({ lead, interactions = [] }) 
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
       {/* ── Unified remarks history (disposition + remark + note events) ── */}
       <Box sx={{ px: 1.5, pt: 1.25 }}>
-        <SectionHeader icon={<HistoryIcon sx={{ fontSize: 13 }} />} title="Remarks History" />
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <SectionHeader icon={<HistoryIcon sx={{ fontSize: 13 }} />} title="Remarks History" />
+          <BulletsSwitch checked={bulletsOn} onChange={changeBullets} />
+        </Box>
         {remarksList.length === 0 ? (
           <Typography sx={{ fontSize: 11.5, color: 'text.disabled', py: 0.5, lineHeight: 1.4 }}>
             No remarks yet. Disposition remarks and supervisor notes will appear here.
@@ -346,9 +351,7 @@ export default function SupervisorDispositionPanel({ lead, interactions = [] }) 
                   border: 1, borderColor: 'divider', borderRadius: 1, px: 1.25, py: 0.75,
                   display: 'flex', flexDirection: 'column', gap: 0.375, bgcolor: 'action.hover',
                 }}>
-                  <Typography sx={{ fontSize: 11.5, color: 'text.primary', lineHeight: 1.45, wordBreak: 'break-word' }}>
-                    {r.note}
-                  </Typography>
+                  <RemarkText text={r.note} bulletsOn={bulletsOn} textSx={{ fontSize: 11.5 }} />
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, justifyContent: 'space-between' }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                       <PersonIcon sx={{ fontSize: 11, color: 'text.disabled' }} />
@@ -372,9 +375,7 @@ export default function SupervisorDispositionPanel({ lead, interactions = [] }) 
                     <Typography sx={{ fontSize: 10, color: 'text.disabled' }}>{fmtDateTime(new Date(r.ts))}</Typography>
                   </Box>
                   {r.note && (
-                    <Typography sx={{ fontSize: 11.5, color: 'text.secondary', lineHeight: 1.4, wordBreak: 'break-word' }}>
-                      {r.note}
-                    </Typography>
+                    <RemarkText text={r.note} bulletsOn={bulletsOn} textSx={{ fontSize: 11.5, color: 'text.secondary', lineHeight: 1.4 }} />
                   )}
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                     <PersonIcon sx={{ fontSize: 11, color: 'text.disabled' }} />

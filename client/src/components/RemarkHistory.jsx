@@ -7,6 +7,7 @@ import PersonIcon from '@mui/icons-material/Person';
 import { groupRnrRuns, runDateRange } from '../utils/rnrRuns.js';
 import SectionHeading from '../ui/SectionHeading.jsx';
 import { withSectionBoundary } from './ErrorBoundary.jsx';
+import RemarkText, { BulletsSwitch, useBulletsPref } from './RemarkText.jsx';
 
 /* ── Small helpers (kept local; same data shape as ActivityPanel) ────── */
 
@@ -103,7 +104,7 @@ function MentionedText({ text, mentions }) {
 }
 
 /* ── One remark card ──────────────────────────────────────────────────── */
-function RemarkCard({ it }) {
+function RemarkCard({ it, bulletsOn }) {
   return (
     <Box sx={{
       border: 1, borderColor: 'divider', borderRadius: 1, px: 1.25, py: 0.75,
@@ -113,9 +114,11 @@ function RemarkCard({ it }) {
         <DispositionChip name={dispName(it)} color={dispColor(it)} />
         <Typography sx={{ fontSize: 10, color: 'text.disabled' }}>{fmtDateTime(it.calledAt || it.createdAt)}</Typography>
       </Box>
-      <Typography sx={{ fontSize: 12, color: 'text.primary', lineHeight: 1.45, wordBreak: 'break-word' }}>
-        <MentionedText text={it.remarks} mentions={it.mentionedUsers} />
-      </Typography>
+      <RemarkText
+        text={it.remarks}
+        bulletsOn={bulletsOn}
+        renderInline={(t) => <MentionedText text={t} mentions={it.mentionedUsers} />}
+      />
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
         <PersonIcon sx={{ fontSize: 11, color: 'text.disabled' }} />
         <Typography sx={{ fontSize: 11, color: 'text.disabled' }}>{agentName(it)}</Typography>
@@ -127,7 +130,7 @@ function RemarkCard({ it }) {
 /* ── A run of consecutive RNR remarks, collapsed to one card ─────────────
    Shows the count, the date range and the latest note; "Show all" expands
    it back into the individual cards. */
-function RnrRunCard({ items, expanded, onToggle }) {
+function RnrRunCard({ items, expanded, onToggle, bulletsOn }) {
   const latest = items[0];
   const toggle = (
     <Button
@@ -143,7 +146,7 @@ function RnrRunCard({ items, expanded, onToggle }) {
   if (expanded) {
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-        {items.map((it) => <RemarkCard key={it._id} it={it} />)}
+        {items.map((it) => <RemarkCard key={it._id} it={it} bulletsOn={bulletsOn} />)}
         {toggle}
       </Box>
     );
@@ -169,7 +172,7 @@ function RnrRunCard({ items, expanded, onToggle }) {
 function RemarkHistory({ interactions = [], maxHeight = 220, fill = false, scrollable = true }) {
   const remarks = useMemo(() => {
     return [...(interactions || [])]
-      .filter((it) => it.remarks && it.remarks.trim())
+      .filter((it) => typeof it.remarks === 'string' && it.remarks.trim())
       .sort((a, b) => new Date(b.calledAt || b.createdAt || 0) - new Date(a.calledAt || a.createdAt || 0));
   }, [interactions]);
 
@@ -182,16 +185,23 @@ function RemarkHistory({ interactions = [], maxHeight = 220, fill = false, scrol
     return next;
   });
 
+  const [bulletsOn, changeBullets] = useBulletsPref();
+
   const list = groups.map((g) => {
     const key = g.items[0]._id;
     return g.rnr && g.items.length > 1
-      ? <RnrRunCard key={key} items={g.items} expanded={expandedRuns.has(key)} onToggle={() => toggleRun(key)} />
-      : <RemarkCard key={key} it={g.items[0]} />;
+      ? <RnrRunCard key={key} items={g.items} expanded={expandedRuns.has(key)} onToggle={() => toggleRun(key)} bulletsOn={bulletsOn} />
+      : <RemarkCard key={key} it={g.items[0]} bulletsOn={bulletsOn} />;
   });
 
   return (
     <Box sx={fill ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } : undefined}>
-      <SectionHeading icon={<ForumIcon sx={{ fontSize: 13 }} />} sx={{ mt: 3, mb: 2 }}>Remark History</SectionHeading>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 3, mb: 2 }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <SectionHeading icon={<ForumIcon sx={{ fontSize: 13 }} />} sx={{ mt: 0, mb: 0 }}>Remark History</SectionHeading>
+        </Box>
+        <BulletsSwitch checked={bulletsOn} onChange={changeBullets} />
+      </Box>
       {fill ? (
         <Box sx={{ flex: 1, minHeight: 0 }}>
           {remarks.length === 0 ? (
