@@ -4,7 +4,7 @@ const Activity = require('../models/Activity');
 const Interaction = require('../models/Interaction');
 const ApiError = require('../utils/ApiError');
 const lifecycle   = require('./lifecycle.service');
-const { isRnrInteraction, isClosedForToday, getRnrCounts } = require('./rnr.service');
+const { isRnrInteraction, isClosedForToday, isEscalated, getRnrCounts } = require('./rnr.service');
 const { startOfDayInTz, endOfDayInTz } = require('../utils/dateTime');
 const { NO_ANSWER_DISPOSITIONS, BUSY_DISPOSITIONS, CONVERSION_PRIORITIES } = require('../utils/callMetrics');
 const { activeLeadsFilter } = require('./leadDrop.service');
@@ -59,7 +59,7 @@ const applyPopulate = (q) => {
  * has used all 3 of today's RNR attempts it is closed for the rest of the
  * calendar day and leaves today's queue; it returns on the next calendar day.
  */
-const isAssignedActionable = (lead, latest, now, agentId, rnrCountToday = 0) => {
+const isAssignedActionable = (lead, latest, now, agentId, rnrState = {}) => {
   // Never re-offer a lead another agent is currently working.
   if (lead.fetchedBy && String(lead.fetchedBy) !== String(agentId)) return false;
 
@@ -69,8 +69,9 @@ const isAssignedActionable = (lead, latest, now, agentId, rnrCountToday = 0) => 
     return !due || due.getTime() <= now.getTime();
   }
 
-  // 'assigned' (RNR) — closed for today once the daily RNR cap is used up.
-  if (isRnrInteraction(latest) && isClosedForToday(rnrCountToday)) return false;
+  // RNR: more than 6 RNRs lives in the RNR 6+ list (called from there, never offered
+  // by Fetch / Ready to Call); 3 RNRs in the running 24-hour window waits it out.
+  if (isRnrInteraction(latest) && (isEscalated(rnrState.total) || isClosedForToday(rnrState.used))) return false;
 
   return true;
 };
@@ -213,14 +214,16 @@ const findCandidate = async (agentId) => {
         latestByLead.get(String(lead._id)),
         now,
         agentId,
-        rnrCounts.get(String(lead._id))?.today ?? 0
+        rnrCounts.get(String(lead._id))
       )
     );
     if (eligible.length) return eligible[0];
   }
 
   // ── 2. Fresh leads already assigned to this agent ──
-  const assignedFresh = await Lead.findOne({
+  //    Every one is checked, oldest first: looking only at the oldest meant one waiting
+  //    RNR lead (or an RNR 6+ one, which never becomes eligible) hid all the leads behind it.
+  const freshLeads = await Lead.find({
     assignedTo: agentId,
     status: { $in: ['new', 'assigned'] },
     ...activeLeadsFilter(),
@@ -233,23 +236,25 @@ const findCandidate = async (agentId) => {
     .populate('currentDisposition',   'name label color')
     .lean();
 
-  if (assignedFresh) {
+  if (freshLeads.length) {
     const now = new Date();
-    const [latestInteraction, rnrCounts] = await Promise.all([
-      Interaction.findOne({ lead: assignedFresh._id })
-        .sort({ calledAt: -1, createdAt: -1 })
-        .lean(),
-      getRnrCounts([assignedFresh._id], now),
+    const ids = freshLeads.map((l) => l._id);
+    const [interactions, rnrCounts] = await Promise.all([
+      Interaction.find({ lead: { $in: ids } }).sort({ calledAt: -1, createdAt: -1 }).lean(),
+      getRnrCounts(ids, now),
     ]);
-    if (isAssignedActionable(
-      assignedFresh,
-      latestInteraction,
+    const latestByLead = new Map();
+    for (const it of interactions) {
+      if (!latestByLead.has(String(it.lead))) latestByLead.set(String(it.lead), it);
+    }
+    const next = freshLeads.find((lead) => isAssignedActionable(
+      lead,
+      latestByLead.get(String(lead._id)),
       now,
       agentId,
-      rnrCounts.get(String(assignedFresh._id))?.today ?? 0
-    )) {
-      return assignedFresh;
-    }
+      rnrCounts.get(String(lead._id))
+    ));
+    if (next) return next;
   }
 
   return null;
@@ -440,7 +445,7 @@ const listReadyToCall = async (agentId, limit = 20) => {
         latestByLead.get(String(lead._id)),
         now,
         agentId,
-        rnrCounts.get(String(lead._id))?.today ?? 0
+        rnrCounts.get(String(lead._id))
       )
     )
     .slice(0, limit);

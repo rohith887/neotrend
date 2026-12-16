@@ -26,6 +26,7 @@ const ApiError = require('../utils/ApiError');
 const { logEvent } = require('./systemLog.service');
 const { getWorkQueue } = require('./workqueue.service');
 const { activeLeadsFilter } = require('./leadDrop.service');
+const { isRnrInteraction, isClosedForToday, isEscalated, getRnrCounts } = require('./rnr.service');
 const notificationService = require('./notification.service');
 
 // Statuses that take a lead out of the user's active workload (mirrors
@@ -52,8 +53,10 @@ const fullName = (u) =>
 /**
  * Outstanding-work counts for a user (the numbers shown in the blocked
  * dialog and in the supervisor alert). `pendingCallbacks` is the work-queue
- * single source of truth; `unfinishedRnr` is a lead still waiting on a retry
- * (latest disposition RNR, no scheduled callback supersedes it).
+ * single source of truth; `unfinishedRnr` is an RNR lead the user can still call
+ * right now (latest disposition RNR, no scheduled callback). A lead whose 3
+ * attempts for this 24-hour window are used, or that has moved to RNR 6+, is
+ * finished and never blocks sign-out.
  */
 const getOutstandingCounts = async (userId) => {
   const [queue, leads] = await Promise.all([
@@ -77,11 +80,12 @@ const getOutstandingCounts = async (userId) => {
       if (!latestByLead.has(String(it.lead))) latestByLead.set(String(it.lead), it);
     }
 
+    const rnrStates = await getRnrCounts(leads.map((l) => l._id));
     for (const l of leads) {
       const latest = latestByLead.get(String(l._id));
-      if (latest && latest.dispositionName === 'RNR' && !latest.callbackDateTime) {
-        unfinishedRnr += 1;
-      }
+      if (!latest || !isRnrInteraction(latest) || latest.callbackDateTime) continue;
+      const state = rnrStates.get(String(l._id)) || {};
+      if (!isClosedForToday(state.used) && !isEscalated(state.total)) unfinishedRnr += 1;
     }
   }
 

@@ -108,7 +108,7 @@ const KPI_DEFS = [
   // RNRs — RNR KPI: leads with >= 6 LIFETIME RNR attempts BY this agent.
   // (The current daily RNR workload lives in the table's RNR tab, not here.)
   { key: 'rnrLeads',             label: 'RNR 6+',           icon: <PhoneMissedIcon sx={{ fontSize: 16 }} />,            tone: 'rnr',     preset: { bucket: 'rnrLeads', rnr: 'escalated' },
-    hint: 'Leads you have marked RNR 6 or more times in total (all days). This is not today\'s RNR queue: that is the RNRs tab below.' },
+    hint: 'Your leads with more than 6 RNRs in total (any agent). They are called from here; Fetch Call no longer offers them.' },
   // Not Reachable — latest disposition is "Switched Off / Not Reachable".
   // A SEPARATE queue from RNRs, with its own independent daily cap.
   { key: 'notReachableLeads',    label: 'Not Reachable',  icon: <PhoneDisabledIcon sx={{ fontSize: 16 }} />,               tone: 'notreachable', preset: { bucket: 'notReachableLeads', rnr: 'not-reachable' } },
@@ -241,7 +241,12 @@ export default function AgentDashboard({ onGoToWorkspace }) {
   // assigned-leads endpoint and filter the "RNR Leads" KPI/drawer already use,
   // so this list and that count can never drift apart.
   const fetchRnrQueueCb = useCallback(
-    async () => fetchAssignedLeads({ rnr: 'current', pageSize: 50 }),
+    async () => fetchAssignedLeads({ rnr: 'bucket-1', pageSize: 50 }),
+    []
+  );
+  // RNR Bucket 2: the lead's first 24-hour window has ended (6 or fewer RNRs).
+  const fetchRnr2QueueCb = useCallback(
+    async () => fetchAssignedLeads({ rnr: 'bucket-2', pageSize: 50 }),
     []
   );
   // Separate Not Reachable queue fetch — a genuinely DIFFERENT backend filter
@@ -268,6 +273,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
   const { data: nextAction, refetch: refetchNextAction } = useCachedFetch('agent-dashboard-next-action', fetchNextActionCb, { refetchInterval: 30000 });
   const { data: callbacks, error: callbacksError, refetch: refetchCallbacks } = useCachedFetch('agent-dashboard-callbacks', fetchCallbacksCb, { refetchInterval: 30000 });
   const { data: rnrQueue, error: rnrError, refetch: refetchRnrQueue } = useCachedFetch('agent-dashboard-rnr-queue', fetchRnrQueueCb, { refetchInterval: 30000 });
+  const { data: rnr2Queue, error: rnr2Error, refetch: refetchRnr2Queue } = useCachedFetch('agent-dashboard-rnr2-queue', fetchRnr2QueueCb, { refetchInterval: 30000 });
   const { data: notReachableQueue, error: notReachableError, refetch: refetchNotReachableQueue } = useCachedFetch('agent-dashboard-not-reachable-queue', fetchNotReachableQueueCb, { refetchInterval: 30000 });
   const { data: readyLeads, refetch: refetchReady } = useCachedFetch('agent-dashboard-ready-to-call', fetchReadyToCallCb, { refetchInterval: 30000 });
   const { data: performance, error: performanceError, refetch: refetchPerformance } = useCachedFetch('agent-dashboard-report', fetchReportCb, { refetchInterval: 30000 });
@@ -275,7 +281,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
   const refresh = () => {
     // The refetchers reject when their request fails; without this catch the click ended in an unhandled
     // rejection and no feedback. Each panel also shows its own error state.
-    Promise.all([refetchSummary(), refetchNextAction(), refetchCallbacks(), refetchRnrQueue(), refetchNotReachableQueue(), refetchReady(), refetchPerformance()]).then(
+    Promise.all([refetchSummary(), refetchNextAction(), refetchCallbacks(), refetchRnrQueue(), refetchRnr2Queue(), refetchNotReachableQueue(), refetchReady(), refetchPerformance()]).then(
       () => push('Dashboard refreshed', 'success'),
       () => push('Could not refresh the dashboard. Please try again.', 'danger')
     );
@@ -299,8 +305,8 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
     const sig = `${assignedKey}:${shown}:${total}`;
     if (driftRef.current === sig) return;
     driftRef.current = sig;
-    refetchSummary(); refetchCallbacks(); refetchRnrQueue(); refetchNotReachableQueue(); refetchReady();
-  }, [summary, assignedKey, refetchSummary, refetchCallbacks, refetchRnrQueue, refetchNotReachableQueue, refetchReady]);
+    refetchSummary(); refetchCallbacks(); refetchRnrQueue(); refetchRnr2Queue(); refetchNotReachableQueue(); refetchReady();
+  }, [summary, assignedKey, refetchSummary, refetchCallbacks, refetchRnrQueue, refetchRnr2Queue, refetchNotReachableQueue, refetchReady]);
 
   const handleKpiClick = (kpi) => {
     setAssignedKey(kpi.key);
@@ -438,6 +444,8 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
      separate count; never derived from Callback data or Not Reachable) ── */
   const rnrRows = rnrQueue?.rows || [];
   const rnrTotal = rnrQueue?.total ?? rnrRows.length;
+  const rnr2Rows = rnr2Queue?.rows || [];
+  const rnr2Total = rnr2Queue?.total ?? rnr2Rows.length;
 
   /* ── Not Reachable queue — leads whose latest disposition is
      "Switched Off / Not Reachable". Its own backend filter and its own
@@ -579,12 +587,20 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
                 onClick={() => setQueueTab('callbacks')}
               />
               <QueueTabButton
-                label="RNRs"
+                label="RNR 1"
                 icon={<PhoneMissedIcon />}
                 color={QUEUE_COLOR.RNR}
                 count={rnrQueue ? rnrTotal : '…'}
                 active={queueTab === 'rnr'}
                 onClick={() => setQueueTab('rnr')}
+              />
+              <QueueTabButton
+                label="RNR 2"
+                icon={<PhoneMissedIcon />}
+                color={QUEUE_COLOR.RNR}
+                count={rnr2Queue ? rnr2Total : '…'}
+                active={queueTab === 'rnr-2'}
+                onClick={() => setQueueTab('rnr-2')}
               />
               <QueueTabButton
                 label="Not Reachable"
@@ -646,6 +662,28 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
                 defaultSort="stalest"
                 note={noteFor(rnrRows, rnrTotal)}
                 emptyText="No RNR leads — nothing to retry right now."
+              />
+            )
+          )}
+
+          {/* ── RNR Bucket 2 — same columns, leads past their first 24-hour window ── */}
+          {queueTab === 'rnr-2' && (
+            rnr2Error ? (
+              <Box sx={{ p: 2 }}><QueueError message={rnr2Error} onRetry={refetchRnr2Queue} /></Box>
+            ) : !rnr2Queue ? (
+              <Box sx={{ p: 2 }}><QueueSkeleton rows={2} /></Box>
+            ) : (
+              <QueueTable
+                key="rnr-2"
+                ariaLabel="RNR bucket 2"
+                columns={attemptColumns(QUEUE_COLOR.RNR)}
+                rows={rnr2Rows}
+                onRowClick={(r) => openLead(r.id)}
+                rowDisabled={fetchingLead}
+                sortOptions={ATTEMPT_SORTS}
+                defaultSort="stalest"
+                note={noteFor(rnr2Rows, rnr2Total)}
+                emptyText="Nothing in RNR 2 right now."
               />
             )
           )}

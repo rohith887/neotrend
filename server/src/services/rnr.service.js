@@ -1,3 +1,4 @@
+const mongoose    = require('mongoose');
 const Lead        = require('../models/Lead');
 const Interaction = require('../models/Interaction');
 const Disposition = require('../models/Disposition');
@@ -8,42 +9,30 @@ const { startOfDayInTz, endOfDayInTz } = require('../utils/dateTime');
 /* ==========================================================================
    RNR WORKFLOW — the single source of truth for Ring-No-Response leads.
 
-   RULES (calendar-day based; there is NO time-based reappearance window):
+   RULES
+     ATTEMPT WINDOW   24 hours, starting at the FIRST RNR of the window (not at
+                      midnight). Up to 3 RNRs per lead inside one window; a 4th
+                      is rejected until the window ends. The first RNR after that
+                      starts a new window.
+     BUCKET 1         the lead's first window is still running.
+     BUCKET 2         the first window has ended and the lead has 6 or fewer RNRs.
+     RNR 6+           MORE THAN 6 RNRs in total, by any agent. The lead leaves
+                      the daily queues and Fetch Call; the agent calls it from
+                      the RNR 6+ tile. The 3-per-window limit still applies.
 
-     DAILY RNR COUNT
-       Number of RNR attempts this lead has on the current business-timezone
-       calendar day. Resets at the next business-day boundary.
-
-     MAX 3 RNRs PER LEAD PER CALENDAR DAY
-       Attempt 1, 2 and 3 are allowed. After the 3rd attempt the lead is
-       CLOSED FOR TODAY: it is not returned by today's available/work queue
-       and a 4th RNR is rejected. Nothing is deleted, dropped, reassigned or
-       un-assigned — the lead keeps its full history and its owner, and it
-       becomes eligible again on the NEXT CALENDAR DAY.
-
-     TOTAL (LIFETIME) RNR COUNT
-       Every RNR attempt across the lead's whole history. Never resets.
-
-   Both counts are DERIVED from the existing Interaction history (the same
-   rows the agent already sees in the call log), so there is no parallel
-   counter to drift and no duplicated history.
+   All counts are DERIVED from the Interaction history — there is no separate
+   counter to drift.
 
 TWO INDEPENDENT WORK QUEUES (never merged)
         RNR            → the lead's latest disposition is exactly RNR.
         Not Reachable  → the lead's latest disposition is exactly
-                         "Switched Off / Not Reachable".
-
-        These are SEPARATE queues with SEPARATE predicates and SEPARATE daily
-        counters. A lead whose latest disposition is RNR is only ever in the RNR
-        queue; a lead whose latest disposition is Switched Off / Not Reachable is
-        only ever in the Not Reachable queue. Neither is ever treated as the
-        other, and neither queue's count is added to the other's.
+                         "Switched Off / Not Reachable". Its limit is still 3 per
+                         business calendar day.
 
      Consumers:
-       interaction.service  → per-disposition daily-cap submission gates
-       activity.service     → availability of a lead in today's queues
-       dashboard.service    → "RNR Leads" + "Not Reachable Leads" + "RNR 6+ Leads"
-                              KPIs and the Assigned Leads drawer filters behind them
+       interaction.service  → the submission gates
+       activity.service     → Fetch Call / Ready to Call eligibility
+       dashboard.service    → RNR bucket tabs, "RNR 6+" and "Not Reachable" lists
    ========================================================================== */
 
 const RNR_DISPOSITION_NAME = 'RNR';
@@ -54,8 +43,9 @@ const RNR_DISPOSITION_NAME = 'RNR';
 // runtime, never by a hardcoded _id.
 const NOT_REACHABLE_DISPOSITION_NAME = 'Switched Off / Not Reachable';
 
-const RNR_MAX_PER_DAY     = 3;
-const RNR_ESCALATION_MIN  = 6;
+const RNR_MAX_PER_DAY     = 3;   // per 24-hour window for RNR, per calendar day for Not Reachable
+const RNR_ESCALATION_MIN  = 7;   // "more than 6"
+const RNR_WINDOW_MS       = 24 * 60 * 60 * 1000;
 const BUSINESS_TIMEZONE   = config.businessTimezone;
 
 // Drawer/KPI filter modes. They are DELIBERATELY different buckets:
@@ -64,12 +54,14 @@ const BUSINESS_TIMEZONE   = config.businessTimezone;
 //   not-reachable → the agent's live Not Reachable workload (latest disposition
 //                   is Switched Off / Not Reachable, today's allowance not used)
 //   escalated     → LIFETIME escalation bucket: every assigned lead with a total
-//                   (ever) RNR count >= 6 — regardless of status, drop state,
-//                   which day the RNRs happened, or whether the lead is in today's
-//                   RNR queue. This is NOT a current-day filter and does NOT
-//                   consume or feed either current queue.
+//                   (ever) RNR count BY THIS AGENT >= 6 — regardless of status,
+//                   drop state, which day the RNRs happened, or whether the lead
+//                   is in today's RNR queue. RNR attempts made by OTHER agents
+//                   are never added to this agent's count. This is NOT a
+//                   current-day filter and does NOT consume or feed either
+//                   current queue.
 // Kebab-case so it survives the controller's `.toLowerCase()` normalisation.
-const RNR_MODE = { CURRENT: 'current', NOT_REACHABLE: 'not-reachable', ESCALATED: 'escalated' };
+const RNR_MODE = { CURRENT: 'current', BUCKET_1: 'bucket-1', BUCKET_2: 'bucket-2', NOT_REACHABLE: 'not-reachable', ESCALATED: 'escalated' };
 const RNR_MODES = new Set(Object.values(RNR_MODE));
 
 // Statuses that take a lead out of the agent's active workload — mirrors the
@@ -192,55 +184,64 @@ const countNotReachableForDay = async (leadId, now = new Date()) => {
 };
 
 /**
- * Daily + lifetime RNR counts for a batch of leads, in ONE aggregation.
- *
- * @param {Array}  leadIds
- * @param {Date}   [now]
- * @returns {Promise<Map<string, { today: number, total: number }>>} keyed by
+ * Where a lead stands, from the times of all its RNR attempts.
+ *   used      attempts inside the window that is running at `now` (0 if none is)
+ *   total     attempts ever
+ *   bucket    1 = first window still running, 2 = after it, 0 = never RNR'd
+ *   reopensAt when a new attempt is allowed again, if the window is full
+ */
+const rnrWindowState = (times, now = new Date()) => {
+  const at = (times || []).filter((t) => t != null).map((t) => new Date(t).getTime()).filter(Number.isFinite).sort((a, b) => a - b);
+  let start = null;
+  let inWindow = 0;
+  let windows = 0;
+  for (const t of at) {
+    if (start === null || t - start >= RNR_WINDOW_MS) { start = t; inWindow = 0; windows += 1; }
+    inWindow += 1;
+  }
+  const running = start !== null && now.getTime() - start < RNR_WINDOW_MS;
+  const used = running ? inWindow : 0;
+  return {
+    used,
+    total: at.length,
+    bucket: !at.length ? 0 : windows === 1 && running ? 1 : 2,
+    reopensAt: used >= RNR_MAX_PER_DAY ? new Date(start + RNR_WINDOW_MS) : null,
+  };
+};
+
+const isEscalated = (total) => Number(total || 0) >= RNR_ESCALATION_MIN;
+
+/**
+ * RNR window state for a batch of leads, in ONE aggregation.
+ * @returns {Promise<Map<string, { used, total, bucket, reopensAt }>>} keyed by
  *          String(leadId); leads with no RNR history are simply absent.
  */
 const getRnrCounts = async (leadIds, now = new Date()) => {
-  const ids = (leadIds || []).filter(Boolean);
+  // An aggregation does NOT cast strings to ObjectIds the way find/count do, and callers pass ids as strings
+  // (query string, request body). Cast here, otherwise a string id matches nothing: total 0, limit never reached.
+  const ids = (leadIds || []).filter(Boolean)
+    .filter((id) => mongoose.isValidObjectId(id))
+    .map((id) => new mongoose.Types.ObjectId(String(id)));
   const counts = new Map();
   if (!ids.length) return counts;
 
-  const [rnrDisp, { start, end }] = await Promise.all([rnrDisposition(), dayBounds(now)]);
-  if (!rnrDisp) {
-    // No RNR disposition configured in this database — no RNR can exist.
-    return counts;
-  }
+  const rnrDisp = await rnrDisposition();
+  if (!rnrDisp) return counts; // no RNR disposition configured, so no RNR can exist
 
   const rows = await Interaction.aggregate([
     { $match: { lead: { $in: ids }, ...rnrRowMatch(rnrDisp) } },
-    {
-      $group: {
-        _id: '$lead',
-        total: { $sum: 1 },
-        today: {
-          $sum: {
-            $cond: [{ $and: [{ $gte: ['$calledAt', start] }, { $lte: ['$calledAt', end] }] }, 1, 0],
-          },
-        },
-      },
-    },
+    { $group: { _id: '$lead', times: { $push: '$calledAt' } } },
   ]);
 
-  for (const r of rows) counts.set(String(r._id), { today: r.today || 0, total: r.total || 0 });
+  for (const r of rows) counts.set(String(r._id), rnrWindowState(r.times, now));
   return counts;
 };
 
-/** Number of RNR attempts for ONE lead on the current business day. */
-const countRnrsForDay = async (leadId, now = new Date()) => {
-  const [rnrDisp, { start, end }] = await Promise.all([rnrDisposition(), dayBounds(now)]);
-  if (!rnrDisp) return 0;
-  return Interaction.countDocuments({
-    lead: leadId,
-    ...rnrRowMatch(rnrDisp),
-    calledAt: { $gte: start, $lte: end },
-  });
-};
+/** RNR attempts for ONE lead inside its running 24-hour window. */
+const countRnrsForDay = async (leadId, now = new Date()) =>
+  (await getRnrCounts([leadId], now)).get(String(leadId))?.used || 0;
 
-/** Lifetime (never resetting) RNR attempts for ONE lead. */
+/** Lifetime (never resetting) RNR attempts for ONE lead, made by ANY agent. */
 const countRnrsTotal = async (leadId) => {
   const rnrDisp = await rnrDisposition();
   if (!rnrDisp) return 0;
@@ -258,38 +259,24 @@ const countRnrsTotal = async (leadId) => {
  * allowance (see getNotReachableLimits) and the two are never combined.
  */
 const getRnrLimits = async (leadId, { now, maxPerDay } = {}) => {
-  const _now = now || new Date();
   const _max = maxPerDay ?? RNR_MAX_PER_DAY;
+  const state = (await getRnrCounts([leadId], now || new Date())).get(String(leadId))
+    || { used: 0, total: 0, bucket: 0, reopensAt: null };
 
-  const rnrDisp = await rnrDisposition();
-  if (!rnrDisp) {
-    return {
-      usedToday: 0, total: 0, maxPerDay: _max, isBlocked: false,
-      reason: null, closedForToday: false, timezone: BUSINESS_TIMEZONE,
-      escalationThreshold: RNR_ESCALATION_MIN,
-    };
-  }
-
-  const { start, end } = dayBounds(_now);
-  const [usedToday, total] = await Promise.all([
-    Interaction.countDocuments({
-      lead: leadId,
-      ...rnrRowMatch(rnrDisp),
-      calledAt: { $gte: start, $lte: end },
-    }),
-    // RNR-ONLY, lifetime. Unchanged — feeds the RNR 6+ escalation bucket.
-    Interaction.countDocuments({ lead: leadId, ...rnrRowMatch(rnrDisp) }),
-  ]);
-
-  const blocked = usedToday >= _max;
+  const blocked = state.used >= _max;
+  const reopens = state.reopensAt
+    ? state.reopensAt.toLocaleString('en-IN', { timeZone: BUSINESS_TIMEZONE, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+    : null;
   return {
-    usedToday,
-    total,
+    usedToday: state.used, // attempts in the running 24-hour window
+    total: state.total,
+    bucket: state.bucket,
     maxPerDay: _max,
     isBlocked: blocked,
     closedForToday: blocked,
+    reopensAt: blocked ? state.reopensAt : null,
     reason: blocked
-      ? `RNR limit reached for today. Maximum ${_max} RNR attempts are allowed per lead per day — this lead is closed for today and reopens on the next calendar day.`
+      ? `RNR limit reached. Maximum ${_max} RNR attempts are allowed per lead in 24 hours — you can call again after ${reopens}.`
       : null,
     timezone: BUSINESS_TIMEZONE,
     escalationThreshold: RNR_ESCALATION_MIN,
@@ -351,9 +338,11 @@ const validateNotReachableLimits = async (leadId, { now, maxPerDay } = {}) => {
  *                   whose today Not Reachable allowance is not yet used up.
  *                   Completely disjoint from `current`.
  *   escalated     → LIFETIME RNR 6+ BUCKET. EVERY lead assigned to this agent
- *                   whose TOTAL (ever) RNR count is >= 6 — across all days, no
- *                   matter the current status, drop state, or which current
- *                   queue the lead is in. Feeds neither queue.
+ *                   whose TOTAL (ever) RNR count BY THIS AGENT is >= 6 — across
+ *                   all days, no matter the current status, drop state, or which
+ *                   current queue the lead is in. RNRs made by other agents are
+ *                   never counted towards this agent's escalation. Feeds neither
+ *                   queue.
  *
  * A lead is placed in at most one current queue, chosen purely by its latest
  * disposition.
@@ -361,18 +350,14 @@ const validateNotReachableLimits = async (leadId, { now, maxPerDay } = {}) => {
  * @returns {Promise<{ current: ObjectId[], notReachable: ObjectId[], escalated: ObjectId[] }>}
  */
 const getAgentRnrSets = async (agentId, now = new Date()) => {
-  // Every lead assigned to this agent. The 6+ bucket needs the FULL assigned
-  // scope — a lead that reached 6 lifetime RNRs is escalated even if it has
-  // since moved out of the active workload (dropped, submitted, lost, etc).
+  const empty = { current: [], bucket1: [], bucket2: [], notReachable: [], escalated: [] };
   const assigned = await Lead.find({ assignedTo: agentId })
     .select('_id status dropStatus')
     .lean();
 
-  if (!assigned.length) return { current: [], notReachable: [], escalated: [] };
+  if (!assigned.length) return empty;
 
-  // Active-surface scope (both current queues only): non-terminal status and not
-  // dropped / drop-requested — the same scope every other dashboard workload
-  // count uses. Escalation deliberately ignores this scope.
+  // Active-surface scope for the daily queues. RNR 6+ deliberately ignores it.
   const activeScope = new Set(
     assigned
       .filter(
@@ -386,16 +371,12 @@ const getAgentRnrSets = async (agentId, now = new Date()) => {
 
   const ids = assigned.map((l) => l._id);
   const [interactions, rnrCounts, notReachableCounts] = await Promise.all([
-    // Newest-first so the first row seen for a lead IS its latest disposition
-    // (same "latest interaction wins" rule as the work queue / logout gate).
+    // Newest-first so the first row seen for a lead IS its latest disposition.
     Interaction.find({ lead: { $in: ids } })
       .sort({ calledAt: -1, createdAt: -1 })
       .select('lead dispositionName')
       .lean(),
-    // RNR-only counts. `total` is the RNR 6+ escalation input; `today` is the
-    // RNR queue's own daily allowance.
     getRnrCounts(ids, now),
-    // Not Reachable queue's own, completely separate daily allowance.
     getNotReachableCounts(ids, now),
   ]);
 
@@ -405,48 +386,43 @@ const getAgentRnrSets = async (agentId, now = new Date()) => {
     if (!latestByLead.has(key)) latestByLead.set(key, it);
   }
 
-  const current = [];
-  const notReachable = [];
-  const escalated = [];
+  const sets = { current: [], bucket1: [], bucket2: [], notReachable: [], escalated: [] };
   for (const lead of assigned) {
     const key = String(lead._id);
-    const c = rnrCounts.get(key) || { today: 0, total: 0 };
-    // LIFETIME RNR count — aggregated over EVERY day in the lead's history. If
-    // the lead ever reached 6 RNR attempts, it belongs in RNR 6+ regardless of
-    // what day the RNRs happened, today's schedule, or its queue state.
-    // UNCHANGED: still RNR-only, still status-agnostic, and it feeds neither
-    // current queue.
-    if (c.total >= RNR_ESCALATION_MIN) escalated.push(lead._id);
+    const c = rnrCounts.get(key) || { used: 0, total: 0, bucket: 0 };
+    const escalated = isEscalated(c.total); // counts every agent's RNRs
+    if (escalated) sets.escalated.push(lead._id);
 
     const latest = latestByLead.get(key);
     if (!latest || !activeScope.has(key)) continue;
 
-    // RNR queue: latest disposition is RNR and today's RNR allowance remains.
-    // Hitting 3/3 hides the lead for the rest of today ONLY — the interaction
-    // history and the lead's latest disposition are left completely untouched.
-    if (isRnrInteraction(latest) && !isClosedForToday(c.today)) {
-      current.push(lead._id);
+    // A full window hides the lead until the window ends.
+    if (isRnrInteraction(latest)) {
+      if (!escalated && !isClosedForToday(c.used)) {
+        sets.current.push(lead._id);
+        (c.bucket === 1 ? sets.bucket1 : sets.bucket2).push(lead._id);
+      }
       continue;
     }
-    // Not Reachable queue: latest disposition is Switched Off / Not Reachable,
-    // gated by its OWN independent daily counter.
     if (isNotReachableInteraction(latest) && !isClosedForToday(notReachableCounts.get(key) || 0)) {
-      notReachable.push(lead._id);
+      sets.notReachable.push(lead._id);
     }
   }
 
-  return { current, notReachable, escalated };
+  return sets;
 };
 
 /**
  * Lead ids for ONE RNR mode (what the drawer's `rnr` filter matches on).
- * @param {'current'|'not-reachable'|'escalated'} mode
+ * @param {'current'|'bucket-1'|'bucket-2'|'not-reachable'|'escalated'} mode
  */
 const getRnrLeadIds = async (agentId, mode, now = new Date()) => {
   const m = String(mode || '').trim().toLowerCase();
   const sets = await getAgentRnrSets(agentId, now);
   if (m === RNR_MODE.ESCALATED) return sets.escalated;
   if (m === RNR_MODE.NOT_REACHABLE) return sets.notReachable;
+  if (m === RNR_MODE.BUCKET_1) return sets.bucket1;
+  if (m === RNR_MODE.BUCKET_2) return sets.bucket2;
   return sets.current;
 };
 
@@ -462,6 +438,8 @@ module.exports = {
   isRnrInteraction,
   isNotReachableInteraction,
   isClosedForToday,
+  isEscalated,
+  rnrWindowState,
   getRnrCounts,
   getNotReachableCounts,
   countRnrsForDay,
