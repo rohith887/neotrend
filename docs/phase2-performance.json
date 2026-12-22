@@ -1,0 +1,320 @@
+{
+  "generatedAt": "2026-10-26T11:45:49.115Z",
+  "environment": "isolated MongoDB 7.0.14, single local process; warm samples, no production/load SLA claim",
+  "volume": {
+    "students": 600,
+    "interactions": 30000,
+    "documents": 9000,
+    "payments": 37940,
+    "applications": 600
+  },
+  "before": {
+    "latestInteraction": {
+      "returned": 1,
+      "documentsExamined": 50,
+      "keysExamined": 50,
+      "milliseconds": 1,
+      "plan": {
+        "stage": "SORT",
+        "input": {
+          "stage": "FETCH",
+          "input": {
+            "stage": "IXSCAN",
+            "indexName": "lead_1"
+          }
+        }
+      }
+    },
+    "payments": {
+      "returned": 50,
+      "documentsExamined": 2000,
+      "keysExamined": 2000,
+      "milliseconds": 16,
+      "plan": {
+        "stage": "PROJECTION_SIMPLE",
+        "input": {
+          "stage": "SORT",
+          "input": {
+            "stage": "FETCH",
+            "input": {
+              "stage": "IXSCAN",
+              "indexName": "lead_1"
+            }
+          }
+        }
+      }
+    },
+    "documents": {
+      "returned": 15,
+      "documentsExamined": 15,
+      "keysExamined": 15,
+      "milliseconds": 1,
+      "plan": {
+        "stage": "SORT",
+        "input": {
+          "stage": "PROJECTION_SIMPLE",
+          "input": {
+            "stage": "FETCH",
+            "input": {
+              "stage": "IXSCAN",
+              "indexName": "lead_1"
+            }
+          }
+        }
+      }
+    },
+    "applications": {
+      "returned": 1,
+      "documentsExamined": 1,
+      "keysExamined": 1,
+      "milliseconds": 0,
+      "plan": {
+        "stage": "LIMIT",
+        "input": {
+          "stage": "PROJECTION_SIMPLE",
+          "input": {
+            "stage": "FETCH",
+            "input": {
+              "stage": "IXSCAN",
+              "indexName": "lead_1_createdAt_-1"
+            }
+          }
+        }
+      }
+    },
+    "student": {
+      "returned": 1,
+      "documentsExamined": 1,
+      "keysExamined": 1,
+      "milliseconds": 0,
+      "plan": {
+        "stage": "PROJECTION_SIMPLE",
+        "input": {
+          "stage": "FETCH",
+          "input": {
+            "stage": "IXSCAN",
+            "indexName": "referenceId_1"
+          }
+        }
+      }
+    },
+    "sharedQueueCandidates": {
+      "returned": 25,
+      "documentsExamined": 25,
+      "keysExamined": 25,
+      "milliseconds": 0,
+      "plan": {
+        "stage": "LIMIT",
+        "input": {
+          "stage": "PROJECTION_SIMPLE",
+          "input": {
+            "stage": "FETCH",
+            "input": {
+              "stage": "IXSCAN",
+              "indexName": "counselorEligibleAt_1__id_1_counselorClaimExpiresAt_1"
+            }
+          }
+        }
+      }
+    },
+    "oldFullInteractionHistory": {
+      "returned": 30000,
+      "documentsExamined": 30000,
+      "keysExamined": 30000,
+      "milliseconds": 138,
+      "plan": {
+        "stage": "SORT",
+        "input": {
+          "stage": "FETCH",
+          "input": {
+            "stage": "IXSCAN",
+            "indexName": "lead_1"
+          }
+        }
+      }
+    }
+  },
+  "after": {
+    "latestInteraction": {
+      "returned": 1,
+      "documentsExamined": 1,
+      "keysExamined": 1,
+      "milliseconds": 2,
+      "plan": {
+        "stage": "LIMIT",
+        "input": {
+          "stage": "FETCH",
+          "input": {
+            "stage": "IXSCAN",
+            "indexName": "lead_1_calledAt_-1_createdAt_-1__id_-1"
+          }
+        }
+      }
+    },
+    "payments": {
+      "returned": 50,
+      "documentsExamined": 50,
+      "keysExamined": 50,
+      "milliseconds": 3,
+      "plan": {
+        "stage": "LIMIT",
+        "input": {
+          "stage": "PROJECTION_SIMPLE",
+          "input": {
+            "stage": "FETCH",
+            "input": {
+              "stage": "IXSCAN",
+              "indexName": "lead_1_createdAt_-1__id_-1"
+            }
+          }
+        }
+      }
+    },
+    "documents": {
+      "returned": 15,
+      "documentsExamined": 15,
+      "keysExamined": 15,
+      "milliseconds": 1,
+      "plan": {
+        "stage": "SORT",
+        "input": {
+          "stage": "PROJECTION_SIMPLE",
+          "input": {
+            "stage": "FETCH",
+            "input": {
+              "stage": "IXSCAN",
+              "indexName": "lead_1"
+            }
+          }
+        }
+      }
+    },
+    "applications": {
+      "returned": 1,
+      "documentsExamined": 1,
+      "keysExamined": 1,
+      "milliseconds": 0,
+      "plan": {
+        "stage": "LIMIT",
+        "input": {
+          "stage": "PROJECTION_SIMPLE",
+          "input": {
+            "stage": "FETCH",
+            "input": {
+              "stage": "IXSCAN",
+              "indexName": "lead_1_createdAt_-1"
+            }
+          }
+        }
+      }
+    },
+    "student": {
+      "returned": 1,
+      "documentsExamined": 1,
+      "keysExamined": 1,
+      "milliseconds": 0,
+      "plan": {
+        "stage": "PROJECTION_SIMPLE",
+        "input": {
+          "stage": "FETCH",
+          "input": {
+            "stage": "IXSCAN",
+            "indexName": "referenceId_1"
+          }
+        }
+      }
+    },
+    "sharedQueueCandidates": {
+      "returned": 25,
+      "documentsExamined": 25,
+      "keysExamined": 25,
+      "milliseconds": 1,
+      "plan": {
+        "stage": "LIMIT",
+        "input": {
+          "stage": "PROJECTION_SIMPLE",
+          "input": {
+            "stage": "FETCH",
+            "input": {
+              "stage": "IXSCAN",
+              "indexName": "counselorEligibleAt_1__id_1_counselorClaimExpiresAt_1"
+            }
+          }
+        }
+      }
+    },
+    "oldFullInteractionHistory": {
+      "returned": 30000,
+      "documentsExamined": 30000,
+      "keysExamined": 30000,
+      "milliseconds": 257,
+      "plan": {
+        "stage": "FETCH",
+        "input": {
+          "stage": "SORT",
+          "input": {
+            "stage": "IXSCAN",
+            "indexName": "lead_1_calledAt_-1_createdAt_-1__id_-1"
+          }
+        }
+      }
+    },
+    "latestLookup": {
+      "plan": null,
+      "lookups": [
+        {
+          "from": "interactions",
+          "documentsExamined": 600,
+          "keysExamined": 600,
+          "collectionScans": 0,
+          "indexesUsed": [
+            "lead_1_calledAt_-1_createdAt_-1__id_-1"
+          ]
+        }
+      ]
+    }
+  },
+  "timings": {
+    "oldFullInteractionHistory": {
+      "milliseconds": [
+        521,
+        487,
+        419
+      ],
+      "returned": 30000
+    },
+    "accessSnapshot": {
+      "milliseconds": [
+        882,
+        875,
+        885
+      ],
+      "returned": 600
+    },
+    "workQueue": {
+      "milliseconds": [
+        234,
+        248,
+        205
+      ]
+    },
+    "dashboardIncludingNeedsAttention": {
+      "milliseconds": [
+        2299,
+        2536,
+        2239
+      ]
+    }
+  },
+  "indexDecisions": {
+    "interaction": "adopted: latest lookup scans 1 rather than 50 per student",
+    "payment": "adopted: sorted page scans 50 rather than 2000 for a long ledger",
+    "document": "no new index: only 15 rows, negligible sort cost"
+  },
+  "attention": {
+    "warnings": [
+      "Showing evaluated actions for 500 of 600 accessible students. Counts are partial."
+    ],
+    "accessibleStudents": 600
+  }
+}

@@ -37,7 +37,10 @@ const COUNSELOR_WORKFLOW_STATUSES = ['completed', 'documents-pending', 'offer-re
 const assertCanManage = (lead, req) => {
   const upperRole = String(req.role?.name || '').toUpperCase();
   if (upperRole === 'SUPERVISOR') return;
-  if (upperRole === 'COUNSELOR' && COUNSELOR_WORKFLOW_STATUSES.includes(lead.status)) return;
+  if (upperRole === 'COUNSELOR') {
+    if (!require('./counselorAccess.service').processingOwns(lead, req.user._id)) throw new ApiError(403, 'This student is not assigned to you');
+    return;
+  }
   const uid = String(req.user._id);
   const isAssigned = lead.assignedTo && String(lead.assignedTo) === uid;
   const isFetcher = lead.fetchedBy && String(lead.fetchedBy) === uid;
@@ -64,8 +67,7 @@ const PRIORITY_RANK = { High: 0, Medium: 1, Low: 2 };
 
 const populatedEntries = (query) =>
   Shortlist.find(query)
-    .populate('university', 'institutionName country city stateRegion ownership isActive')
-    .populate('university.country', 'name code')
+    .populate({ path: 'university', select: 'institutionName country city stateRegion ownership isActive', populate: { path: 'country', select: 'name code' } })
     .populate('owner', 'firstName lastName')
     .populate('notes.createdBy', 'firstName lastName')
     .lean();
@@ -108,6 +110,7 @@ const add = async ({ leadId, universityId, req }) => {
     throw new ApiError(400, 'This university is inactive and cannot be added to a shortlist');
   }
 
+  await require('./counselorAccess.service').assertForReq(req, lead._id, { processing: true });
   assertCanManage(lead, req);
 
   let entry = await Shortlist.findOne({ lead: lead._id, university: university._id });
@@ -163,12 +166,13 @@ const updateEntry = async ({ leadId, universityId, payload = {}, req }) => {
   assertValidId(universityId, 'University');
 
   const [lead, university] = await Promise.all([
-    Lead.findById(leadId).select('assignedTo fetchedBy status').lean(),
+    Lead.findById(leadId).select('counselorAssigned assignedTo fetchedBy status').lean(),
     University.findById(universityId).lean(),
   ]);
   if (!lead) throw new ApiError(404, 'Student not found');
   if (!university) throw new ApiError(404, 'University not found');
 
+  await require('./counselorAccess.service').assertForReq(req, lead._id, { processing: true });
   assertCanManage(lead, req);
 
   const entry = await Shortlist.findOne({ lead: lead._id, university: university._id });
@@ -227,12 +231,13 @@ const remove = async ({ leadId, universityId, req }) => {
   assertValidId(universityId, 'University');
 
   const [lead, university] = await Promise.all([
-    Lead.findById(leadId).select('assignedTo fetchedBy status').lean(),
+    Lead.findById(leadId).select('counselorAssigned assignedTo fetchedBy status').lean(),
     University.findById(universityId).lean(),
   ]);
   if (!lead) throw new ApiError(404, 'Student not found');
   if (!university) throw new ApiError(404, 'University not found');
 
+  await require('./counselorAccess.service').assertForReq(req, lead._id, { processing: true });
   assertCanManage(lead, req);
 
   const entry = await Shortlist.findOne({ lead: lead._id, university: university._id });
@@ -265,6 +270,7 @@ const confirm = async ({ leadId, req }) => {
   const lead = await Lead.findById(leadId).lean();
   if (!lead) throw new ApiError(404, 'Student not found');
 
+  await require('./counselorAccess.service').assertForReq(req, lead._id, { processing: true });
   assertCanManage(lead, req);
 
   const result = await Shortlist.updateMany(

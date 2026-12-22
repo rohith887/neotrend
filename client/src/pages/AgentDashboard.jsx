@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
-  Chip,
   Skeleton,
   Tooltip,
   Typography,
@@ -244,7 +243,7 @@ export default function AgentDashboard({ onGoToWorkspace }) {
     async () => fetchAssignedLeads({ rnr: 'bucket-1', pageSize: 50 }),
     []
   );
-  // RNR Bucket 2: the lead's first 24-hour window has ended (6 or fewer RNRs).
+  // RNR Bucket 2: the lead's first RNR day is over (6 or fewer RNRs).
   const fetchRnr2QueueCb = useCallback(
     async () => fetchAssignedLeads({ rnr: 'bucket-2', pageSize: 50 }),
     []
@@ -421,8 +420,13 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
           ? { color: '#B45309', bgcolor: '#FFFBEB', borderColor: '#FDE68A' }
           : { color: '#374151', bgcolor: 'action.hover', borderColor: '#e5e7eb' };
       return (
-        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', height: 20, px: 1, borderRadius: '8px', border: '1px solid', fontSize: 11, fontWeight: 600, ...statusSx }}>
-          {c._status}
+        <Box component="span" sx={{ display: 'inline-flex', verticalAlign: '1px' }}>
+          <StatusChip
+            status={c._status}
+            tone={c._tone === 'error' ? 'danger' : c._tone === 'warning' ? 'warning' : 'neutral'}
+            dot={false}
+            sx={{ height: 20, borderRadius: '8px', border: '1px solid', fontSize: 11, fontWeight: 600, '& .MuiChip-label': { px: 1, position: 'relative', top: '1px' }, ...statusSx }}
+          />
         </Box>
       );
     } },
@@ -613,10 +617,10 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
               {queueTab === 'callbacks' && (overdueCount > 0 || todayCount > 0) && (
                 <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
                   {overdueCount > 0 && (
-                    <Chip size="small" label={`${overdueCount} overdue`} sx={{ height: 18, borderRadius: '8px', fontSize: 10.5, fontWeight: 600, bgcolor: '#FEF2F2', color: '#B91C1C' }} />
+                    <StatusChip status={`${overdueCount} overdue`} tone="danger" dot={false} sx={{ height: 18, borderRadius: '8px', fontSize: 10.5, fontWeight: 600, bgcolor: '#FEF2F2', color: '#B91C1C' }} />
                   )}
                   {todayCount > 0 && (
-                    <Chip size="small" label={`${todayCount} today`} sx={{ height: 18, borderRadius: '8px', fontSize: 10.5, fontWeight: 600, bgcolor: '#FFFBEB', color: '#B45309' }} />
+                    <StatusChip status={`${todayCount} today`} tone="warning" dot={false} sx={{ height: 18, borderRadius: '8px', fontSize: 10.5, fontWeight: 600, bgcolor: '#FFFBEB', color: '#B45309' }} />
                   )}
                 </Box>
               )}
@@ -666,7 +670,7 @@ const { data: summary, error: summaryError, loading: summaryLoading, refetch: re
             )
           )}
 
-          {/* ── RNR Bucket 2 — same columns, leads past their first 24-hour window ── */}
+          {/* ── RNR Bucket 2 — same columns, leads past their first RNR day ── */}
           {queueTab === 'rnr-2' && (
             rnr2Error ? (
               <Box sx={{ p: 2 }}><QueueError message={rnr2Error} onRetry={refetchRnr2Queue} /></Box>

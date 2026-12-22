@@ -61,7 +61,7 @@ const create = asyncHandler(async (req, res) => {
 // GET /api/tasks/:id
 const getOne = asyncHandler(async (req, res) => {
   if (!/^[0-9a-fA-F]{24}$/.test(req.params.id)) throw new ApiError(400, 'Invalid task id');
-  const task = await taskService.getTaskById(req.params.id);
+  const task = await taskService.getTaskById(req.params.id, req.user._id);
   return success(res, task, 'Task fetched');
 });
 
@@ -75,7 +75,7 @@ const update = asyncHandler(async (req, res) => {
 // DELETE /api/tasks/:id
 const remove = asyncHandler(async (req, res) => {
   if (!/^[0-9a-fA-F]{24}$/.test(req.params.id)) throw new ApiError(400, 'Invalid task id');
-  const result = await taskService.deleteTask(req.params.id);
+  const result = await taskService.deleteTask(req.params.id, req.user._id);
   return success(res, result, 'Task deleted');
 });
 

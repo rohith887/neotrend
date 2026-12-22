@@ -35,3 +35,10 @@ export const fetchRegistrationQueue = async (params = {}) => {
   const { data } = await client.get('/counselor/registration/queue', { params });
   return data.data;
 };
+
+// Read-only: one row per student with a payment category, plus server-side
+// counts and Total Collected. Payment writes stay on /payments.
+export const fetchPaymentQueue = async (params = {}) => {
+  const { data } = await client.get('/counselor/payment-queue', { params });
+  return data.data;
+};

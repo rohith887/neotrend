@@ -122,7 +122,7 @@ export default function CounselorFollowUps({ onNavigate, routePayload }) {
         contentSx={{ p: 0 }}
       >
         <Box sx={{ px: 2, pt: 1.5 }}>
-          <AppTabs tabs={TABS} value={activeTab} onChange={setActiveTab} ariaLabel="Follow-up filters" />
+          <AppTabs tabs={TABS} value={activeTab} onChange={setActiveTab} ariaLabel="Follow-up filters" pills sx={{ mb: 0.5 }} />
         </Box>
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, pb: 1.5, pt: 0.5, flexWrap: 'wrap' }}>

@@ -9,6 +9,8 @@
 //     but not answered / line busy), used to derive "connected" calls.
 
 const CONVERSION_PRIORITIES = ['P1', 'P2'];
+// "P1 created" / hot leads: P1 only (P2 is a conversion but not hot).
+const P1_PRIORITIES = ['P1'];
 
 const NO_ANSWER_DISPOSITIONS = ['RNR', 'No Answer', 'NA', 'Unreachable'];
 const BUSY_DISPOSITIONS = ['Busy', 'Busy Line', 'Call Later - Busy'];
@@ -21,6 +23,16 @@ const BUSY_DISPOSITIONS = ['Busy', 'Busy Line', 'Call Later - Busy'];
 // Leads" counts, sourced from the same Interaction rows as calls/connected so
 // a table can never disagree with itself.
 const QUALIFY_EXCLUDED = ['RNR', 'Not Interested'];
+// New records snapshot connection/qualification decisions. Legacy records
+// retain the exact historic name-based definitions; no backfill is inferred.
+const notConnectedMatch = { $or: [{ connectionOutcome: 'not-connected' },
+  { connectionOutcome: { $exists: false }, dispositionName: { $in: NO_ANSWER_DISPOSITIONS } }] };
+const connectedMatch = { $or: [{ connectionOutcome: 'connected' },
+  { connectionOutcome: { $exists: false }, dispositionName: { $nin: [...NO_ANSWER_DISPOSITIONS, ...BUSY_DISPOSITIONS] } }] };
+const qualifiedMatch = { $or: [{ qualificationDecision: true },
+  { dispositionCode: { $exists: false }, dispositionName: { $nin: QUALIFY_EXCLUDED } }] };
+const notConnectedExpression = { $cond: [{ $eq: [{ $type: '$connectionOutcome' }, 'missing'] },
+  { $in: ['$dispositionName', NO_ANSWER_DISPOSITIONS] }, { $eq: ['$connectionOutcome', 'not-connected'] }] };
 
 // True when an interaction counts as a conversion.
 const isConversion = (it) => {
@@ -30,17 +42,19 @@ const isConversion = (it) => {
 };
 
 // Is this interaction a "not connected" (no answer) call?
-const isNotConnected = (it) => NO_ANSWER_DISPOSITIONS.includes(it?.dispositionName);
+const isNotConnected = (it) => it?.connectionOutcome ? it.connectionOutcome === 'not-connected' : NO_ANSWER_DISPOSITIONS.includes(it?.dispositionName);
 
 // Is this interaction a "busy" call?
 const isBusy = (it) => BUSY_DISPOSITIONS.includes(it?.dispositionName);
 
 module.exports = {
   CONVERSION_PRIORITIES,
+  P1_PRIORITIES,
   NO_ANSWER_DISPOSITIONS,
   BUSY_DISPOSITIONS,
   QUALIFY_EXCLUDED,
   isConversion,
   isNotConnected,
   isBusy,
+  notConnectedMatch, connectedMatch, qualifiedMatch, notConnectedExpression,
 };

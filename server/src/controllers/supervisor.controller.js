@@ -2,6 +2,7 @@ const User = require('../models/User');
 const Role = require('../models/Role');
 const Lead = require('../models/Lead');
 const Interaction = require('../models/Interaction');
+const Call = require('../models/Call');
 const Break = require('../models/Break');
 const Activity = require('../models/Activity');
 const asyncHandler = require('../utils/asyncHandler');
@@ -12,7 +13,8 @@ const taskService = require('../services/task.service');
 const { BREAK_ALLOWANCE_MINUTES } = require('../services/break.service');
 const config = require('../config');
 const { startOfDayInTz, endOfDayInTz, dateKeyInTz, startOfDayNDaysAgoInTz, localClockToUtc, localYmd, localWeekday, addLocalDays, workingWeekWindows, monthWindows } = require('../utils/dateTime');
-const { CONVERSION_PRIORITIES, isConversion, NO_ANSWER_DISPOSITIONS, BUSY_DISPOSITIONS, QUALIFY_EXCLUDED } = require('../utils/callMetrics');
+const { countManualP1 } = require('../utils/manualP1');
+const { notConnectedMatch, connectedMatch, qualifiedMatch, notConnectedExpression, CONVERSION_PRIORITIES, P1_PRIORITIES, isConversion, NO_ANSWER_DISPOSITIONS, BUSY_DISPOSITIONS, QUALIFY_EXCLUDED } = require('../utils/callMetrics');
 
 const titleCase = (s = '') => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : s);
 
@@ -137,6 +139,7 @@ const rangeBounds = (range) => {
 };
 
 // Canonical calling-agent eligibility: role.name === 'AGENT'
+const ONLINE_WINDOW_MS = 2 * 60 * 1000;
 const isCallingAgent = (u) => u?.role?.name === 'AGENT';
 
 // ── GET /api/supervisor/users ─────────────────────────────────────
@@ -147,6 +150,11 @@ const listUsers = asyncHandler(async (req, res) => {
     const roleDoc = await Role.findOne({ name: roleName, isActive: true }).select('_id').lean();
     if (roleDoc) filter.role = roleDoc._id;
   }
+  // Student assessment identities are not CRM staff: keep them out of the staff list.
+  if (!filter.role) {
+    const studentRole = await Role.findOne({ code: 'student' }).select('_id').lean();
+    if (studentRole) filter.role = { $ne: studentRole._id };
+  }
   const users = await User.find(filter)
     .populate('role', 'name code permissions')
     .sort({ createdAt: 1 })
@@ -155,7 +163,7 @@ const listUsers = asyncHandler(async (req, res) => {
   const ids = users.map((u) => u._id);
   const todayStart = startOfDayInTz(new Date());
 
-  const [allCalls, todayCalls, leadAssignments, currentLeadAgg, counselorAssignments] = await Promise.all([
+  const [allCalls, todayCalls, leadAssignments, currentLeadAgg, liveCalls, counselorAssignments] = await Promise.all([
     Interaction.aggregate([
       { $match: { agent: { $in: ids } } },
       {
@@ -190,6 +198,12 @@ const listUsers = asyncHandler(async (req, res) => {
       { $sort: { fetchedAt: -1 } },
       { $group: { _id: '$fetchedBy', leadId: { $first: '$_id' }, studentName: { $first: '$studentName' }, referenceId: { $first: '$referenceId' } } },
     ]),
+    // Call records already govern the caller's busy/fetch gate. User.isOnCall
+    // is a legacy flag that the browser call lifecycle does not maintain.
+    Call.aggregate([
+      { $match: { agent: { $in: ids }, status: { $in: [...Call.CALL_LIVE] } } },
+      { $group: { _id: '$agent' } },
+    ]),
     // Counselors hold students through counselorAssigned, not assignedTo.
     Lead.aggregate([
       { $match: { counselorAssigned: { $in: ids } } },
@@ -203,6 +217,7 @@ const listUsers = asyncHandler(async (req, res) => {
   const leadMap = byId(leadAssignments);
   const counselorLeadMap = byId(counselorAssignments);
   const currentLeadMap = byId(currentLeadAgg);
+  const liveAgents = new Set(liveCalls.map(call => String(call._id)));
 
   const data = users.map((u) => {
     const calls = allMap.get(String(u._id)) || {};
@@ -221,7 +236,9 @@ const listUsers = asyncHandler(async (req, res) => {
       queue: '—',
       status: u.status === 'active' ? 'Active' : 'Suspended',
       availability: u.availability || 'offline',
-      isOnCall: !!u.isOnCall,
+      // Online = authenticated activity in the last 2 minutes (see the heartbeat in middleware/auth.js).
+      isOnline: u.status === 'active' && !!u.lastActiveAt && Date.now() - new Date(u.lastActiveAt).getTime() < ONLINE_WINDOW_MS,
+      isOnCall: liveAgents.has(String(u._id)),
       callsToday: today.calls || 0,
       totalCalls: callsTotal,
       conversions: calls.conversions || 0,
@@ -330,7 +347,7 @@ const buildPeriods = async (agentIds) => {
         _id: null,
         calls: { $sum: 1 },
         notConnected: {
-          $sum: { $cond: [{ $in: ['$dispositionName', NO_ANSWER_DISPOSITIONS] }, 1, 0] },
+          $sum: { $cond: [notConnectedExpression, 1, 0] },
         },
         busy: {
           $sum: { $cond: [{ $in: ['$dispositionName', BUSY_DISPOSITIONS] }, 1, 0] },
@@ -339,8 +356,8 @@ const buildPeriods = async (agentIds) => {
           $sum: {
             $cond: [
               { $or: [
-                { $in: ['$dispositionPriority', CONVERSION_PRIORITIES] },
-                { $in: ['$interestLevel', CONVERSION_PRIORITIES] },
+                { $in: ['$dispositionPriority', P1_PRIORITIES] },
+                { $in: ['$interestLevel', P1_PRIORITIES] },
               ] },
               1, 0,
             ],
@@ -352,7 +369,7 @@ const buildPeriods = async (agentIds) => {
   ];
 
   const qualifiedPipeline = (match) => [
-    { $match: { ...match, dispositionName: { $nin: QUALIFY_EXCLUDED } } },
+    { $match: { ...match, ...qualifiedMatch } },
     { $group: { _id: '$lead' } },
   ];
 
@@ -371,6 +388,7 @@ const buildPeriods = async (agentIds) => {
   ]);
 
   const periods = {};
+  const manualP1 = await countManualP1(windows, agentIds);
   for (const key of Object.keys(windows)) {
     const rec = agg[key]?.[0] || {};
     const calls = rec.calls || 0;
@@ -379,7 +397,7 @@ const buildPeriods = async (agentIds) => {
     periods[key] = {
       calls,
       connected: Math.max(0, calls - notConnected - busy),
-      p1: rec.p1 || 0,
+      p1: (rec.p1 || 0) + (manualP1[key] || 0),
       qualified: (agg[`${key}Qualified`] || []).length,
       avgTalkTimeSec: Math.round(rec.talkSec ?? 0),
     };
@@ -419,7 +437,7 @@ const listReports = asyncHandler(async (req, res) => {
             notConnected: {
               $sum: {
                 $cond: [
-                  { $in: ['$dispositionName', NO_ANSWER_DISPOSITIONS] },
+                  notConnectedExpression,
                   1, 0,
                 ],
               },
@@ -436,8 +454,8 @@ const listReports = asyncHandler(async (req, res) => {
               $sum: {
                 $cond: [
                   { $or: [
-                    { $in: ['$dispositionPriority', CONVERSION_PRIORITIES] },
-                    { $in: ['$interestLevel', CONVERSION_PRIORITIES] },
+                    { $in: ['$dispositionPriority', P1_PRIORITIES] },
+                    { $in: ['$interestLevel', P1_PRIORITIES] },
                   ] },
                   1, 0,
                 ],
@@ -708,6 +726,9 @@ const getDashboardSummary = asyncHandler(async (req, res) => {
                   { case: { $in: ['$$fromInterInterest', ['P1']] }, then: 'Urgent' },
                   { case: { $in: ['$$fromInterInterest', ['P2']] }, then: 'Medium' },
                   { case: { $in: ['$$fromInterInterest', ['P3']] }, then: 'Low' },
+                  { case: { $eq: ['$$fromLead', 'P1'] }, then: 'Urgent' },
+                  { case: { $eq: ['$$fromLead', 'P2'] }, then: 'Medium' },
+                  { case: { $eq: ['$$fromLead', 'P3'] }, then: 'Low' },
                   { case: { $in: ['$$fromLead', ['Low', 'Medium', 'High', 'Urgent']] }, then: '$$fromLead' },
                 ],
                 default: 'Low',

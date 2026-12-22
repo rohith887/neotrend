@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Box, Chip, Popover, Skeleton, Typography,
+  Box, Chip, Popover, Skeleton, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
-import ChecklistIcon from '@mui/icons-material/Checklist';
 import StatusChip from '../../ui/mui/StatusChip.jsx';
 import { DataTable, SearchField, FilterSelect } from '../../ui/mui/index.js';
 import PageHeader from '../../ui/PageHeader.jsx';
@@ -62,6 +61,19 @@ const formatDate = (v) => {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 };
 
+// "Today", "3d ago", "2w ago" — easier to scan than a bare date; the exact
+// date stays available as the tooltip.
+const relativeDay = (v) => {
+  const d = v ? new Date(v) : null;
+  if (!d || Number.isNaN(d.getTime())) return null;
+  const days = Math.floor((Date.now() - d.getTime()) / 86400000);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 14) return `${days}d ago`;
+  if (days < 60) return `${Math.floor(days / 7)}w ago`;
+  return formatDate(v);
+};
+
 const formatStatusLabel = (raw) => {
   if (!raw) return 'Not Started';
   return raw
@@ -94,30 +106,59 @@ function JourneyRow({ label, chip }) {
 // including the Registration "Not Available" rule), just not permanently
 // occupying six columns of horizontal space. Same Popover-on-button pattern
 // already used by RevealPill in StudentProfileForm.jsx.
-function JourneyCell({ row }) {
+// Segment state for the inline journey strip. Display only — the values are
+// the ones the list already returns; no stage rules are re-derived here.
+const segmentState = (key, row) => {
+  if (key === 'registration' && row.counselingStatus !== 'completed') return 'locked';
+  const raw = key === 'counseling' ? (row.counselingStatus || 'not-started')
+    : key === 'payments' ? (row.paymentStatus || 'none')
+    : (row[`${key === 'applications' ? 'application' : key === 'documents' ? 'document' : key}Status`] || 'not-started');
+  const v = String(raw).toLowerCase();
+  if (v === 'completed' || v === 'paid') return 'done';
+  if (v === 'none' || v === 'not-started') return 'idle';
+  return 'active';
+};
+
+const JOURNEY_SEGMENTS = [
+  ['counseling', 'Counseling'], ['registration', 'Registration'], ['applications', 'Applications'],
+  ['documents', 'Documents'], ['payments', 'Payments'], ['visa', 'Visa'],
+];
+
+const SEGMENT_COLOR = {
+  done: 'success.main', active: 'info.main', idle: 'action.disabledBackground', locked: 'transparent',
+};
+
+function JourneyCell({ row, compact }) {
   const [anchorEl, setAnchorEl] = useState(null);
   const open = Boolean(anchorEl);
+  const states = JOURNEY_SEGMENTS.map(([key]) => segmentState(key, row));
+  const done = states.filter((s) => s === 'done').length;
 
   return (
     <>
-      <Box
-        component="button"
-        type="button"
-        onClick={(e) => { e.stopPropagation(); setAnchorEl(e.currentTarget); }}
-        sx={{
-          display: 'inline-flex', alignItems: 'center', gap: 0.5,
-          height: 24, px: 1, borderRadius: '999px', cursor: 'pointer',
-          border: 1, borderColor: open ? 'primary.main' : 'divider',
-          bgcolor: open ? 'primary.soft' : 'background.paper',
-          color: open ? 'primary.main' : 'text.secondary',
-          fontFamily: 'inherit', fontSize: 11, fontWeight: 600,
-          transition: 'border-color 120ms ease, background-color 120ms ease',
-          '&:hover': { borderColor: 'primary.main', color: 'primary.main' },
-        }}
-      >
-        <ChecklistIcon sx={{ fontSize: 13 }} />
-        View
-      </Box>
+      <Tooltip title="Journey details" placement="top" disableInteractive>
+        <Box
+          component="button"
+          type="button"
+          aria-label={`Journey: ${done} of 6 stages complete. Show details`}
+          onClick={(e) => { e.stopPropagation(); setAnchorEl(e.currentTarget); }}
+          sx={{
+            display: 'inline-flex', alignItems: 'center', gap: 0.75,
+            height: 26, px: 0.75, borderRadius: 1, cursor: 'pointer',
+            border: 1, borderColor: open ? 'primary.main' : 'transparent',
+            bgcolor: open ? 'primary.soft' : 'transparent',
+            fontFamily: 'inherit', color: 'text.secondary',
+            '&:hover, &:focus-visible': { borderColor: 'primary.main', bgcolor: 'action.hover' },
+          }}
+        >
+          <Box sx={{ display: 'flex', gap: compact ? '2px' : '3px' }} aria-hidden="true">
+            {states.map((s, i) => (
+              <Box key={JOURNEY_SEGMENTS[i][0]} sx={{ width: compact ? 9 : 12, height: 6, boxSizing: 'border-box', borderRadius: '3px', bgcolor: SEGMENT_COLOR[s], ...(s === 'locked' && { border: 1, borderColor: 'divider' }) }} />
+            ))}
+          </Box>
+          <Typography component="span" sx={{ fontSize: 11, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{done}/6</Typography>
+        </Box>
+      </Tooltip>
       <Popover
         open={open}
         anchorEl={anchorEl}
@@ -146,55 +187,83 @@ function JourneyCell({ row }) {
   );
 }
 
-const columns = [
-  {
+// Student cell: the name is a real button so keyboard users can open the
+// student (the whole row is also clickable, as before).
+const buildColumns = (onOpen, compact) => {
+  const student = {
     key: 'studentName',
     label: 'Student',
     sortable: true,
-    width: 170,
+    width: compact ? undefined : 200,
     render: (v, row) => (
-      <Box sx={{ minWidth: 0 }}>
-        <Typography sx={{ fontSize: 12.5, fontWeight: 600, lineHeight: 1.25, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: 'text.primary' }}>
+      <Box sx={{ minWidth: 0, maxWidth: compact ? 130 : 240 }}>
+        <Box
+          component="button"
+          type="button"
+          onClick={() => onOpen(row)}
+          sx={{
+            display: 'block', maxWidth: '100%', p: 0, m: 0, border: 0, bgcolor: 'transparent', cursor: 'pointer',
+            fontFamily: 'inherit', fontSize: 13, fontWeight: 600, lineHeight: 1.3, textAlign: 'left', color: 'text.primary',
+            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+            '&:hover': { color: 'primary.main' }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2, borderRadius: 0.5 },
+          }}
+        >
           {v || '—'}
-        </Typography>
+        </Box>
         {row.referenceId && (
-          <Typography sx={{ fontSize: 10, color: 'text.disabled', fontFamily: 'monospace', lineHeight: 1.3, letterSpacing: '0.02em' }}>
+          <Typography sx={{ fontSize: 10.5, color: 'text.disabled', fontFamily: 'monospace', lineHeight: 1.3, letterSpacing: '0.02em' }}>
             {row.referenceId}
+          </Typography>
+        )}
+        {compact && (
+          <Typography noWrap sx={{ fontSize: 10.5, color: 'text.secondary', lineHeight: 1.3 }}>
+            {formatStatusLabel(row.counselorStage)}{row.interestLevel ? ` · ${row.interestLevel}` : ''}
           </Typography>
         )}
       </Box>
     ),
-  },
-  {
+  };
+  const priority = {
     key: 'interestLevel',
     label: 'Priority',
     sortable: true,
-    width: 64,
+    width: 96,
     render: (v) => (
-      <Typography sx={{ fontSize: 11, fontWeight: v === 'Urgent' || v === 'High' ? 600 : 400, color: PRIORITY_STYLE[v]?.color || 'text.disabled' }}>
-        {v || '—'}
-      </Typography>
+      v ? (
+        <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+          <Box aria-hidden="true" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: PRIORITY_STYLE[v]?.color || 'text.disabled' }} />
+          <Typography sx={{ fontSize: 12, fontWeight: PRIORITY_STYLE[v]?.fontWeight || 500, color: 'text.primary' }}>{v}</Typography>
+        </Box>
+      ) : <Typography sx={{ fontSize: 12, color: 'text.disabled' }}>—</Typography>
     ),
-  },
-  {
+  };
+  const stage = {
     key: 'counselorStage',
     label: 'Stage',
     sortable: true,
-    width: 115,
+    width: 130,
     render: (v) => <StatusChip status={formatStatusLabel(v)} variant="outlined" dot={false} sx={STAGE_CHIP_SX} />,
-  },
-  {
-    // Counseling/Registration/Applications/Documents/Payments/Visa (journey order) — same
-    // values, same render logic, moved into a popover (see JourneyCell)
-    // instead of six permanently-visible columns.
-    key: '_journey',
-    label: 'Journey',
-    width: 78,
-    render: (_v, row) => <JourneyCell row={row} />,
-  },
-  { key: 'intake', label: 'Intake', width: 68, render: (v) => <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>{v || '—'}</Typography> },
-  { key: 'lastCallAt', label: 'Last Call', sortable: true, width: 80, render: (v) => <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>{formatDate(v)}</Typography> },
-];
+  };
+  // Counseling → Visa in one compact strip (see JourneyCell); full per-stage
+  // values stay one click away in its popover.
+  const journey = { key: '_journey', label: 'Journey', width: compact ? 96 : 120, render: (_v, row) => <JourneyCell row={row} compact={compact} /> };
+  const intake = { key: 'intake', label: 'Intake', width: 80, render: (v) => <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{v || '—'}</Typography> };
+  const lastCall = {
+    key: 'lastCallAt',
+    label: 'Last Call',
+    sortable: true,
+    width: 100,
+    render: (v) => (
+      v ? (
+        <Tooltip title={formatDate(v)} placement="top" disableInteractive>
+          <Typography component="span" sx={{ fontSize: 12, color: 'text.secondary' }}>{relativeDay(v) || formatDate(v)}</Typography>
+        </Tooltip>
+      ) : <Typography component="span" sx={{ fontSize: 12, fontWeight: 600, color: 'warning.main' }}>Never called</Typography>
+    ),
+  };
+  return compact ? [student, journey] : [student, priority, stage, journey, intake, lastCall];
+};
+
 export default function CounselorMyStudents({ routePayload, onNavigate }) {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
@@ -263,9 +332,9 @@ export default function CounselorMyStudents({ routePayload, onNavigate }) {
   // when none are on the current page it's a column of dashes, so it's
   // dropped from the table entirely rather than wasting a column's width.
   const hasDroppedOnPage = rows.some((r) => r.dropStatus === 'dropped');
-  const visibleColumns = hasDroppedOnPage ? [...columns, reviveColumn] : columns;
-
   const [selectedId, setSelectedId] = useState(null);
+  // Phones get Student / Stage / Journey / Priority; the rest stay on wider screens.
+  const compact = useMediaQuery('(max-width:760px)');
 
   useEffect(() => {
     setPage(0);
@@ -278,6 +347,9 @@ export default function CounselorMyStudents({ routePayload, onNavigate }) {
     const id = student?._id ?? student?.id ?? student?.leadId;
     setSelectedId(id ?? null);
   }, []);
+
+  const baseColumns = buildColumns(openStudent, compact);
+  const visibleColumns = hasDroppedOnPage ? [...baseColumns, reviveColumn] : baseColumns;
 
   // Handle a routed-in student (e.g. a deep link from the dashboard).
   useEffect(() => {
@@ -318,6 +390,7 @@ export default function CounselorMyStudents({ routePayload, onNavigate }) {
       ) : (
         <DataTable
           columns={visibleColumns}
+          containerSx={compact ? { "& th, & td": { px: 1 } } : undefined}
           data={rows}
           loading={loading}
           keyField="_id"
@@ -336,10 +409,13 @@ export default function CounselorMyStudents({ routePayload, onNavigate }) {
                   sx={{ height: 24, fontSize: 11.5, fontWeight: 600, bgcolor: 'info.soft', color: 'info.main' }}
                 />
               )}
-              <SearchField placeholder="Search by name, ref ID, or phone..." sx={{ minWidth: 200, flex: '1 1 200px' }} value={search} onChange={(e) => setSearch(e.target.value)} />
+              <SearchField placeholder="Search by name, ref ID, or phone..." sx={{ minWidth: { xs: '100%', sm: 220 }, flex: '1 1 220px' }} value={search} onChange={(e) => setSearch(e.target.value)} />
               <FilterSelect label="Status" options={STATUS_OPTIONS} sx={{ minWidth: 120 }} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} />
               <FilterSelect label="Journey" options={JOURNEY_STAGE_OPTIONS} sx={{ minWidth: 110 }} value={journeyFilter} onChange={(e) => setJourneyFilter(e.target.value)} />
               <FilterSelect label="Priority" options={PRIORITY_OPTIONS} sx={{ minWidth: 105 }} value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} />
+              <Typography data-testid="my-students-count" sx={{ ml: 'auto', fontSize: 12, color: 'text.secondary', whiteSpace: 'nowrap' }}>
+                {total} {total === 1 ? 'student' : 'students'}
+              </Typography>
             </Box>
           }
           controlledPage={page}

@@ -25,6 +25,20 @@ const protect = asyncHandler(async (req, res, next) => {
   const role = await Role.findById(user.role);
   if (!role || !role.isActive) throw new ApiError(403, 'Role is not active');
 
+  // Student identities must never inherit access to endpoints gated only by protect.
+  const isStudentRoute = /^\/api\/assessments\/student(?:\/|$)/.test(req.originalUrl.split('?')[0]);
+  if (role.code === 'student' || decoded.purpose === 'student-assessment') {
+    if (role.code !== 'student' || decoded.purpose !== 'student-assessment' || !isStudentRoute) {
+      throw new ApiError(403, 'Student sessions can only access their assessment');
+    }
+    req.assessmentAssignmentId = decoded.assignmentId;
+    req.assessmentSessionVersion = decoded.sessionVersion;
+  }
+  // Presence heartbeat: any authenticated request (the app polls notifications every 30s while a tab
+  // is open) refreshes lastActiveAt, at most once a minute. Fire-and-forget so it never slows a request.
+  if (role.code !== 'student' && (!user.lastActiveAt || Date.now() - new Date(user.lastActiveAt).getTime() > 60 * 1000)) {
+    User.updateOne({ _id: user._id }, { $set: { lastActiveAt: new Date() } }).catch(() => {});
+  }
   req.user = user;
   req.role = role;
   return next();

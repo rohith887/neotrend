@@ -10,12 +10,10 @@ const { startOfDayInTz, endOfDayInTz } = require('../utils/dateTime');
    RNR WORKFLOW — the single source of truth for Ring-No-Response leads.
 
    RULES
-     ATTEMPT WINDOW   24 hours, starting at the FIRST RNR of the window (not at
-                      midnight). Up to 3 RNRs per lead inside one window; a 4th
-                      is rejected until the window ends. The first RNR after that
-                      starts a new window.
-     BUCKET 1         the lead's first window is still running.
-     BUCKET 2         the first window has ended and the lead has 6 or fewer RNRs.
+     ATTEMPT DAY      one business calendar day (agents call 9 AM to 8 PM IST). Up to
+                      3 RNRs per lead per day; a 4th is rejected until the next day.
+     BUCKET 1         all the lead's RNRs so far are from today (its first RNR day).
+     BUCKET 2         the first RNR day is over and the lead has 6 or fewer RNRs.
      RNR 6+           MORE THAN 6 RNRs in total, by any agent. The lead leaves
                       the daily queues and Fetch Call; the agent calls it from
                       the RNR 6+ tile. The 3-per-window limit still applies.
@@ -43,7 +41,7 @@ const RNR_DISPOSITION_NAME = 'RNR';
 // runtime, never by a hardcoded _id.
 const NOT_REACHABLE_DISPOSITION_NAME = 'Switched Off / Not Reachable';
 
-const RNR_MAX_PER_DAY     = 3;   // per 24-hour window for RNR, per calendar day for Not Reachable
+const RNR_MAX_PER_DAY     = 3;   // per business calendar day, for both RNR and Not Reachable
 const RNR_ESCALATION_MIN  = 7;   // "more than 6"
 const RNR_WINDOW_MS       = 24 * 60 * 60 * 1000;
 const BUSINESS_TIMEZONE   = config.businessTimezone;
@@ -190,22 +188,21 @@ const countNotReachableForDay = async (leadId, now = new Date()) => {
  *   bucket    1 = first window still running, 2 = after it, 0 = never RNR'd
  *   reopensAt when a new attempt is allowed again, if the window is full
  */
+const dayKey = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: BUSINESS_TIMEZONE });
+
 const rnrWindowState = (times, now = new Date()) => {
   const at = (times || []).filter((t) => t != null).map((t) => new Date(t).getTime()).filter(Number.isFinite).sort((a, b) => a - b);
-  let start = null;
-  let inWindow = 0;
-  let windows = 0;
-  for (const t of at) {
-    if (start === null || t - start >= RNR_WINDOW_MS) { start = t; inWindow = 0; windows += 1; }
-    inWindow += 1;
-  }
-  const running = start !== null && now.getTime() - start < RNR_WINDOW_MS;
-  const used = running ? inWindow : 0;
+  const today = dayKey(now.getTime());
+  const days = new Set(at.map(dayKey));
+  const used = at.filter((t) => dayKey(t) === today).length;
   return {
     used,
     total: at.length,
-    bucket: !at.length ? 0 : windows === 1 && running ? 1 : 2,
-    reopensAt: used >= RNR_MAX_PER_DAY ? new Date(start + RNR_WINDOW_MS) : null,
+    // Bucket 1 = every RNR so far happened on ONE calendar day and that day is today.
+    // From the next day the lead is Bucket 2.
+    bucket: !at.length ? 0 : days.size === 1 && days.has(today) ? 1 : 2,
+    // Full for today: it opens again at the start of the next business day.
+    reopensAt: used >= RNR_MAX_PER_DAY ? new Date(endOfDayInTz(now).getTime() + 1) : null,
   };
 };
 
@@ -237,7 +234,7 @@ const getRnrCounts = async (leadIds, now = new Date()) => {
   return counts;
 };
 
-/** RNR attempts for ONE lead inside its running 24-hour window. */
+/** RNR attempts for ONE lead today (business day). */
 const countRnrsForDay = async (leadId, now = new Date()) =>
   (await getRnrCounts([leadId], now)).get(String(leadId))?.used || 0;
 
@@ -268,7 +265,7 @@ const getRnrLimits = async (leadId, { now, maxPerDay } = {}) => {
     ? state.reopensAt.toLocaleString('en-IN', { timeZone: BUSINESS_TIMEZONE, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
     : null;
   return {
-    usedToday: state.used, // attempts in the running 24-hour window
+    usedToday: state.used, // attempts today
     total: state.total,
     bucket: state.bucket,
     maxPerDay: _max,
@@ -276,7 +273,7 @@ const getRnrLimits = async (leadId, { now, maxPerDay } = {}) => {
     closedForToday: blocked,
     reopensAt: blocked ? state.reopensAt : null,
     reason: blocked
-      ? `RNR limit reached. Maximum ${_max} RNR attempts are allowed per lead in 24 hours — you can call again after ${reopens}.`
+      ? `RNR limit reached. Maximum ${_max} RNR attempts are allowed per lead per day — you can call again from tomorrow (${reopens}).`
       : null,
     timezone: BUSINESS_TIMEZONE,
     escalationThreshold: RNR_ESCALATION_MIN,

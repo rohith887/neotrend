@@ -23,6 +23,9 @@ import ShortlistPanel from './university/ShortlistPanel.jsx';
 import ApplicationsPanel from './application/ApplicationsPanel.jsx';
 import { useApplications } from '../hooks/useApplications.js';
 import SectionHeading from '../ui/SectionHeading.jsx';
+import AcademicRecordsEditor from './AcademicRecordsEditor.jsx';
+import WorkHistoryEditor from './WorkHistoryEditor.jsx';
+import WorkIcon from '@mui/icons-material/Work';
 import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import AppTabs from '../ui/mui/AppTabs.jsx';
@@ -70,6 +73,7 @@ const INTAKE_OPTIONS = buildIntakeOptions();
 const TABS = [
   { id: 'personal',     label: 'Personal',          icon: <PersonIcon sx={{ fontSize: 15 }} /> },
   { id: 'academic',     label: 'Academic',          icon: <SchoolIcon sx={{ fontSize: 15 }} /> },
+  { id: 'work',         label: 'Work Experience',   icon: <WorkIcon sx={{ fontSize: 15 }} /> },
   { id: 'preferences',  label: 'Study Preferences', icon: <PublicIcon sx={{ fontSize: 15 }} /> },
   { id: 'universities', label: 'Find Universities', icon: <TravelExploreIcon sx={{ fontSize: 15 }} /> },
   { id: 'shortlist',    label: 'Shortlist',         icon: <ChecklistIcon sx={{ fontSize: 15 }} /> },
@@ -584,24 +588,28 @@ function StudentProfileForm({
   /* ── Academic tab ─────────────────────────────────────────────── */
   const renderAcademic = () => (
     <Box>
-      <SectionTitle icon={<SchoolIcon sx={{ fontSize: 14 }} />} title="Academic &amp; Work Profile" />
-      <Grid container spacing={1.5}>
-        <Grid size={{ xs: 12, md: 6, xl: 4 }}>
-          <TextField label="College Name" placeholder="Institution name" value={form.collegeName} onChange={setField('collegeName')} disabled={disabled} fullWidth />
-        </Grid>
-        <Grid size={{ xs: 12, md: 6, xl: 4 }}>
-          <TextField label="Year of Passing" placeholder="e.g. 2024" value={form.passingYear} onChange={setField('passingYear')} disabled={disabled} fullWidth />
-        </Grid>
-        <Grid size={{ xs: 12, md: 6, xl: 4 }}>
-          <TextField label="Work Experience" placeholder="e.g. Fresher / 1 year" value={form.workExperience} onChange={setField('workExperience')} disabled={disabled} fullWidth />
-        </Grid>
-        <Grid size={{ xs: 12, md: 6, xl: 4 }}>
-          <TextField label="GPA / Percentage" placeholder="e.g. 8.2 / 10" value={form.gpa} onChange={setField('gpa')} disabled={disabled} fullWidth />
-        </Grid>
-      </Grid>
-      <Typography sx={{ fontSize: 12.5, color: 'text.disabled', py: 2.5, textAlign: 'center' }}>
-        No additional academic information to display.
-      </Typography>
+      <SectionTitle icon={<SchoolIcon sx={{ fontSize: 14 }} />} title="Education" />
+      {/* One list for every level (10th → Master's, or custom). College / Year / GPA used by other
+          screens are filled from the highest level when the profile is saved. */}
+      <AcademicRecordsEditor
+        value={form.academics}
+        onChange={(academics) => setForm((f) => ({ ...f, academics }))}
+        disabled={disabled}
+      />
+    </Box>
+  );
+
+  /* ── Work Experience tab ─────────────────────────────────────────── */
+  const renderWork = () => (
+    <Box>
+      <SectionTitle icon={<WorkIcon sx={{ fontSize: 14 }} />} title="Work Experience" />
+      <WorkHistoryEditor
+        value={form.workHistory}
+        fresher={form.fresher}
+        note={form.workNote}
+        onChange={(patch) => setForm((f) => ({ ...f, ...patch }))}
+        disabled={disabled}
+      />
     </Box>
   );
 
@@ -965,6 +973,7 @@ function StudentProfileForm({
           <Box sx={{ ...(scrollAll ? { flex: '0 0 auto' } : { flex: 1, minHeight: 0, overflowY: 'auto' }), mx: 1.5, px: 0.5, py: 2 }}>
             {activeTab === 'personal' && renderPersonal()}
             {activeTab === 'academic' && renderAcademic()}
+            {activeTab === 'work' && renderWork()}
             {activeTab === 'preferences' && renderPreferences()}
             {activeTab === 'universities' && <UniversityFinderPanel lead={lead} />}
             {activeTab === 'shortlist' && (

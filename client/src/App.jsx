@@ -76,6 +76,7 @@ export default function App() {
         <Route path="leads/:leadId" element={null} />
         <Route path="referrals" element={null} />
         <Route path="universities" element={null} />
+        <Route path="manage-agents" element={null} />
         <Route path="system-logs" element={null} />
         <Route path="alerts" element={null} />
       </Route>

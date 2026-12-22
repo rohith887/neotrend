@@ -1,0 +1,14 @@
+{
+  "leadId": "6ae050f6e6b8830d3626b29f",
+  "referenceId": "GR-000005",
+  "statuses": [
+    201,
+    409
+  ],
+  "interactions": 1,
+  "dispositionEvents": 1,
+  "expectedInteractions": 1,
+  "passed": true,
+  "source": "Full 88-case Chromium run; retained original API concurrency regression",
+  "runId": "TEST-E2E-98e201f6"
+}

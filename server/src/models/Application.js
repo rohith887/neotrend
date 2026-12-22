@@ -26,6 +26,7 @@ const APPLICATION_STATUSES = [
   'Offer Received',
   'Rejected',
   'Withdrawn',
+  'Deferred', // University deferral; a successor application carries it forward.
 ];
 
 // Forward display order for progress views.
@@ -63,11 +64,28 @@ const LEGACY_STATUS_MAP = {
   'Rejected': 'rejected',
 };
 
+const namedSchema = new mongoose.Schema({ name: String, normalized: String }, { _id: false });
+const intakeSchema = new mongoose.Schema({ term: String, year: Number }, { _id: false });
+const overrideSchema = new mongoose.Schema({ reason: String, by: mongoose.Schema.Types.ObjectId, at: Date }, { _id: false });
+
 const applicationSchema = new mongoose.Schema(
   {
     lead:       { type: mongoose.Schema.Types.ObjectId, ref: 'Lead', required: true, index: true },
     university: { type: mongoose.Schema.Types.ObjectId, ref: 'University', required: true, index: true },
     shortlist:  { type: mongoose.Schema.Types.ObjectId, ref: 'Shortlist', default: null },
+
+    // Study-cycle identity. All optional: legacy records keep these null and
+    // are never given invented values. Identity is complete only when the
+    // cycle, programme, campus and intake are all recorded.
+    cycle:      { type: mongoose.Schema.Types.ObjectId, ref: 'StudyCycle', default: null, index: true },
+    programme:  { type: namedSchema, default: undefined },
+    campus:     { type: namedSchema, default: undefined },
+    intake:     { type: intakeSchema, default: undefined },
+    intakeOverride: { type: overrideSchema, default: undefined },
+    // Deferral links: predecessor -> successor and back.
+    successor:    { type: mongoose.Schema.Types.ObjectId, ref: 'Application', default: null },
+    deferredFrom: { type: mongoose.Schema.Types.ObjectId, ref: 'Application', default: null },
+    deferredAt:   { type: Date, default: null },
     owner:      { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
 
     status:     { type: String, enum: APPLICATION_STATUSES, default: 'Draft', index: true },
@@ -87,9 +105,11 @@ const applicationSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+applicationSchema.add({ lastMutation: { type: mongoose.Schema.Types.ObjectId, select: false } });
 applicationSchema.index({ lead: 1, createdAt: -1 });
 applicationSchema.index({ owner: 1, status: 1 });
 applicationSchema.index({ university: 1, status: 1 });
+applicationSchema.index({ cycle: 1, status: 1 });
 applicationSchema.index(
   { activeKey: 1 },
   // $type (not $exists) so stored `null` defaults are NOT indexed — only
@@ -99,7 +119,10 @@ applicationSchema.index(
 
 applicationSchema.pre('validate', function markActiveKey(next) {
   if (APPLICATION_ACTIVE_STATUSES.includes(this.status)) {
-    this.activeKey = `${this.lead}:${this.university}`;
+    // Legacy keys are preserved byte-for-byte; the identity-scoped key is used
+    // only when the whole identity is recorded.
+    const identity = require('../utils/applicationIdentity');
+    this.activeKey = identity.identityComplete(this) ? identity.activeKeyV2(this) : `${this.lead}:${this.university}`;
   } else {
     this.activeKey = undefined; // unsets → frees the pair, keeps the document
   }

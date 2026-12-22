@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Paper, Typography } from '@mui/material';
 import { CheckCircle2, Clock3, Pause, RefreshCw, ShieldCheck, ShieldAlert, CloudCheck, LoaderCircle } from 'lucide-react';
 import { AssessmentFlow } from './components/AssessmentFlow.jsx';
-import { ASSESSMENT_QUESTIONS } from '../../shared/assessment/assessmentQuestions.js';
 import logo from '../../assets/gr3.png';
 import './assessment.css';
 
@@ -19,11 +18,20 @@ const api = async (path, token, body, method = 'GET') => {
   if (!response.ok) throw Object.assign(new Error(json.message || 'Assessment request failed'), { status: response.status, details: json.errors });
   return json.data;
 };
-const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const deadlineLabel = value => `${new Date(value).toLocaleString('en-IN', {
-  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-  timeZone: timezone, timeZoneName: 'shortOffset',
-})} · ${timezone}`;
+// "6 November 2026" in the viewer's own calendar; no clock time or timezone text.
+const deadlineDate = value => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+const deadlineDateShort = value => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+// "Due in 2 days" / "Due in 5 hours" / "Due in 12 min", from the server-corrected clock.
+const dueIn = (value, now) => {
+  const ms = new Date(value).getTime() - now;
+  if (ms <= 0) return 'Deadline passed';
+  const minutes = Math.ceil(ms / 60000);
+  if (minutes < 60) return `Due in ${minutes} min`;
+  const hours = Math.floor(ms / 3600000);
+  if (hours < 24) return `Due in ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  const days = Math.floor(ms / 86400000);
+  return `Due in ${days} ${days === 1 ? 'day' : 'days'}`;
+};
 
 export default function StudentAssessmentPage() {
   const [assignment, setAssignment] = useState(null);
@@ -34,11 +42,13 @@ export default function StudentAssessmentPage() {
   const [dirty, setDirty] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [resumed, setResumed] = useState(false);
   const [pausing, setPausing] = useState(false);
   const [expired, setExpired] = useState(false);
   const [checkingDeadline, setCheckingDeadline] = useState(false);
   const [deadlineError, setDeadlineError] = useState('');
   const [savedAt, setSavedAt] = useState(null);
+  const [tick, setTick] = useState(0);
   const token = useRef(readSession());
   const revision = useRef(0);
   const pending = useRef(null);
@@ -206,6 +216,12 @@ export default function StudentAssessmentPage() {
   }, [assignment?.expiresAt, assignment?.serverTime, assignment?.status, expired, checkDeadline]);
 
   useEffect(() => {
+    // Keep the "Due in ..." chip current without touching the draft or the deadline checks.
+    const timerId = setInterval(() => setTick(value => value + 1), 30000);
+    return () => clearInterval(timerId);
+  }, []);
+
+  useEffect(() => {
     const warn = event => {
       if (pending.current && JSON.stringify(pending.current) !== lastSaved.current && !submittingRef.current && !expiredRef.current) {
         event.preventDefault(); event.returnValue = '';
@@ -252,15 +268,21 @@ export default function StudentAssessmentPage() {
   const blocked = submitting || pausing || checkingDeadline || !!deadlineError;
   return <Box className="student-assessment assessment-workspace">
     <header className="assessment-app-header">
-      <div className="assessment-brand"><img src={logo} alt="Grassroots Study Abroad" /><div><h1>GR Study Abroad Student Assessment</h1><span>{ASSESSMENT_QUESTIONS.length} questions · Student workspace</span></div></div>
+      <div className="assessment-brand"><img src={logo} alt="Grassroots Study Abroad" /><h1>GR Study Abroad Student Assessment</h1></div>
       <div className="assessment-header-actions">
-        {!complete && assignment?.expiresAt && <div className="assessment-deadline"><Clock3 size={15} /><span>Deadline<time dateTime={assignment.expiresAt}>{deadlineLabel(assignment.expiresAt)}</time></span></div>}
+        {!complete && assignment?.expiresAt && (() => {
+          const remaining = new Date(assignment.expiresAt).getTime() - (Date.now() + serverOffset.current);
+          return <div className="assessment-deadline" data-urgent={remaining < 86400000} title={'Due ' + deadlineDate(assignment.expiresAt)} data-tick={tick}>
+            <Clock3 size={14} /><strong>{dueIn(assignment.expiresAt, Date.now() + serverOffset.current)}</strong>
+            <time dateTime={assignment.expiresAt}><span className="assessment-date-long">{deadlineDate(assignment.expiresAt)}</span><span className="assessment-date-short">{deadlineDateShort(assignment.expiresAt)}</span></time>
+          </div>;
+        })()}
         {!complete && !expired && <div className="assessment-header-save" data-state={saving ? 'saving' : error ? 'failed' : dirty ? 'saving' : 'saved'}>
           {saving || dirty && !error ? <LoaderCircle size={15} className="assessment-spinning" /> : error ? <ShieldAlert size={15} /> : <CloudCheck size={15} />}
           <span role="status" aria-live="polite">{saveStatus}</span>
           {error && <button type="button" disabled={blocked || saving} onClick={flushDraft}><RefreshCw size={13} />Retry</button>}
         </div>}
-        {!complete && !expired && !paused && <button type="button" className="assessment-pause" disabled={blocked || saving} onClick={pause}><Pause size={15} />Save & Pause</button>}
+        {!complete && !expired && !paused && <button type="button" className="assessment-pause" disabled={blocked || saving} onClick={pause} aria-label="Save and pause"><Pause size={15} /><span className="assessment-pause-label">Save & Pause</span></button>}
         {complete && <span className="assessment-submitted-badge"><CheckCircle2 size={16} />Submitted</span>}
       </div>
     </header>
@@ -281,10 +303,10 @@ export default function StudentAssessmentPage() {
       <div className="assessment-state-icon"><Pause size={28} /></div>
       <Typography variant="h5" gutterBottom>Take a break. Continue when you’re ready.</Typography>
       <Typography gutterBottom>Your progress is saved. You can resume in this browser.</Typography>
-      <Button variant="contained" disabled={blocked} sx={{ mt: 2, bgcolor: '#087f78' }} onClick={() => setPaused(false)}>Resume assessment</Button>
+      <Button variant="contained" disabled={blocked} sx={{ mt: 2, bgcolor: '#087f78' }} onClick={() => { setResumed(true); setPaused(false); }}>Resume assessment</Button>
     </Paper> : <Box className="assessment-ui" component="fieldset" disabled={blocked}>
       <AssessmentFlow initialData={assignment.answers} initialStep={assignment.currentStep} initialReviewFlags={assignment.reviewFlags}
-        onSaveProgress={saveProgress} onSaveNow={flushDraft} onComplete={submit} disabled={blocked}
+        initialView={resumed ? 'questions' : undefined} onSaveProgress={saveProgress} onSaveNow={flushDraft} onComplete={submit} disabled={blocked}
         submitError={submitError || error} onCancel={pause} />
     </Box>}
     {submitting && <Box sx={{ position: 'fixed', inset: 0, zIndex: 2000, bgcolor: '#ffffffdd', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>

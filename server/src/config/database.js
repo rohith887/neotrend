@@ -15,13 +15,34 @@ const attachConnectionLogging = () => {
   conn.on('error', (err) => logError('mongodb-error', err));
 };
 
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
+
+// Hosts named in a mongodb:// or mongodb+srv:// URI (credentials never read).
+const hostsOf = (uri) => {
+  const authority = String(uri || '').replace(/^mongodb(\+srv)?:\/\//, '').split('/')[0].split('@').pop();
+  return authority.split(',').map((entry) => entry.trim().replace(/^\[|\](:\d+)?$/g, '').replace(/:\d+$/, '')).filter(Boolean);
+};
+
 const connectDB = async () => {
   attachConnectionLogging();
   mongoose.set('strictQuery', true);
-  const conn = await mongoose.connect(config.mongoUri);
+  // A process that is not running in production must never create collections
+  // or build/alter indexes on a database that is not on this machine. This is
+  // what stops a developer's local backend from changing a live database's
+  // schema merely by loading new models. APP_URL is deliberately NOT consulted: a local process
+  // may carry a live APP_URL and must still be unable to alter a remote database. Only
+  // NODE_ENV=production (the live server) or an explicit MONGO_ALLOW_REMOTE_INDEX_BUILD=true
+  // (a deliberate shared development/staging database) lifts the guard.
+  const remote = hostsOf(config.mongoUri).some((host) => !LOOPBACK.has(host));
+  const protect = config.nodeEnv !== 'production' && remote && process.env.MONGO_ALLOW_REMOTE_INDEX_BUILD !== 'true';
+  if (protect) {
+    // eslint-disable-next-line no-console
+    console.warn('[database] NODE_ENV is not "production" and the database is not local: automatic index and collection creation is DISABLED for this process.');
+  }
+  const conn = await mongoose.connect(config.mongoUri, protect ? { autoIndex: false, autoCreate: false } : undefined);
   // eslint-disable-next-line no-console
   console.log(`MongoDB connected: ${conn.connection.host}/${conn.connection.name}`);
   return conn;
 };
 
-module.exports = { connectDB };
+module.exports = { connectDB, hostsOf };

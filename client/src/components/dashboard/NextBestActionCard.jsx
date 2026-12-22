@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { Box, Card, Chip, Typography } from '@mui/material';
+import { Box, Card, Typography } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
@@ -11,7 +11,7 @@ import HourglassBottomIcon from '@mui/icons-material/HourglassBottom';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PhoneInTalkIcon from '@mui/icons-material/PhoneInTalk';
 import TimerIcon from '@mui/icons-material/Timer';
-import { PrimaryButton, SecondaryButton } from '../../ui/mui/index.js';
+import { PrimaryButton, SecondaryButton, StatusChip } from '../../ui/mui/index.js';
 import { formatDuration } from '../../context/AgentContext.jsx';
 
 /**
@@ -210,15 +210,15 @@ export default function NextBestActionCard({
       if (studentName) meta.push(<strong key="s">{studentName}</strong>);
       if (action?.referenceId) meta.push(<span key="r">Lead #{action.referenceId}</span>);
       if (action?.dueAt) meta.push(<span key="d">{fmtDue(action.dueAt)}</span>);
-      if (overdue) meta.push(<Chip key="o" size="small" color="error" label="Overdue" />);
-      if (action?.priority) meta.push(<Chip key="p" size="small" color="error" label={action.priority} />);
+      if (overdue) meta.push(<StatusChip key="o" status="Overdue" tone="danger" dot={false} />);
+      if (action?.priority) meta.push(<StatusChip key="p" status={action.priority} tone="danger" dot={false} />);
       break;
     case NBA_VARIANT.READY:
       if (action?.action === 'call') {
         title = action?.title || 'Call hot lead';
         if (studentName) meta.push(<strong key="s">{studentName}</strong>);
         if (action?.referenceId) meta.push(<span key="r">Lead #{action.referenceId}</span>);
-        if (action?.priority) meta.push(<Chip key="p" size="small" color="error" label={action.priority} />);
+        if (action?.priority) meta.push(<StatusChip key="p" status={action.priority} tone="danger" dot={false} />);
       } else {
         // No lead loaded: say how many are waiting and offer the next one.
         title = readyCount > 0 ? `${readyCount} lead${readyCount === 1 ? '' : 's'} ready to call` : 'Leads ready to call';

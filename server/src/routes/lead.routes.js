@@ -4,6 +4,7 @@ const callAssistController = require('../controllers/callAssist.controller');
 const dropController = require('../controllers/leadDrop.controller');
 const shortlistController = require('../controllers/shortlist.controller');
 const applicationController = require('../controllers/application.controller');
+const studyCycleController = require('../controllers/studyCycle.controller');
 const { protect } = require('../middleware/auth');
 const { allowPermissions } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
@@ -21,6 +22,7 @@ router.get('/import/errors/:jobId', protect, allowPermissions('lead:create'), co
 router.get('/options', protect, controller.getLeadOptions);
 router.get('/', protect, controller.getLeads);
 router.post('/export', protect, controller.exportReports);
+router.use('/:id', protect, require('../middleware/counselorStudent'));
 router.get('/:id', protect, controller.getLeadById);
 router.post('/:id/revive', protect, dropController.reviveLeadAction);
 router.get('/:id/lifecycle', protect, controller.getLeadLifecycle);
@@ -40,6 +42,16 @@ router.patch('/:id/shortlist/:universityId', protect, shortlistController.update
 router.delete('/:id/shortlist/:universityId', protect, shortlistController.removeFromShortlist);
 router.get('/:id/applications', protect, applicationController.listApplications);
 router.post('/:id/applications', protect, applicationController.createApplication);
+
+// Study cycles (feature-flagged inside the service; Agents may read, never write).
+router.get('/:id/study-cycles', protect, studyCycleController.listCycles);
+router.post('/:id/study-cycles', protect, studyCycleController.createCycle);
+router.get('/:id/study-cycles/:cycleId', protect, studyCycleController.getCycle);
+router.patch('/:id/study-cycles/:cycleId', protect, studyCycleController.mutateCycle('update'));
+router.post('/:id/study-cycles/:cycleId/notes', protect, studyCycleController.mutateCycle('note'));
+for (const action of ['hold', 'resume', 'complete', 'close', 'reopen', 'defer']) {
+  router.post(`/:id/study-cycles/:cycleId/${action}`, protect, studyCycleController.mutateCycle(action));
+}
 router.post('/', protect, controller.createLead);
 router.patch('/:id', protect, updateProfileRules, validate, controller.updateProfile);
 router.get('/:id/tags', protect, controller.getLeadTags);

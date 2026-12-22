@@ -52,6 +52,7 @@ import AgentDashboard from '../pages/AgentDashboard.jsx';
 import ErrorBoundary from './ErrorBoundary.jsx';
 import AlertsPanel from './AlertsPanel.jsx';
 import UniversityManagement from './UniversityManagement.jsx';
+import ManageAgents from './ManageAgents.jsx';
 import SystemLogs from './SystemLogs.jsx';
 import SupervisorAlerts from './supervisor/SupervisorAlerts.jsx';
 
@@ -92,6 +93,7 @@ const SUPERVISOR_VIEWS = {
   leads:        LeadManagement,
   referrals:    ReferralManagement,
   universities: UniversityManagement,
+  'manage-agents': ManageAgents,
   'system-logs': SystemLogs,
   alerts:       SupervisorAlerts,
 };
@@ -122,6 +124,7 @@ const SUPERVISOR_PATH_TO_VIEW = {
   '/leads':    'leads',
   '/referrals': 'referrals',
   '/universities': 'universities',
+  '/manage-agents': 'manage-agents',
   '/system-logs': 'system-logs',
   '/alerts': 'alerts',
 };

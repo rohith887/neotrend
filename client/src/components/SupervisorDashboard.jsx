@@ -43,7 +43,6 @@ import {
   PieChart,
   Pie,
   Cell,
-  Tooltip as RTooltip,
 } from 'recharts';
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -52,7 +51,7 @@ import {
 
 const AVAIL_ORDER = { available: 0, break: 1, offline: 2 };
 
-const STATUS_DONUT_COLORS = ['#0f766e', '#6f42c1', '#0dcaf0', '#ff9f43', '#ff4d4d', '#2eca6a', '#6c757d', '#ffc107'];
+const STATUS_DONUT_COLORS = ['#0f766e', '#7c5cd6', '#38bdf8', '#f59e0b', '#ef4444', '#22a06b', '#64748b', '#eab308'];
 
 const DELTA_SHOW_MS = 30_000;
 const SNAPSHOT_KEY = 'superDash:lastVisitSnapshot';
@@ -160,14 +159,57 @@ function useHealthState(attention) {
    3 · COMPACT APPLICATIONS SUMMARY — inline in Lead Pipeline row
    ═══════════════════════════════════════════════════════════════════ */
 
-const DonutTooltip = ({ active, payload }) => {
-  if (!active || !payload?.length) return null;
-  const d = payload[0];
+/* Lead Distribution donut: total in the centre, slices sorted largest first, a legend with counts and
+   shares, and hovering a legend row (or a slice) highlights that status. */
+const LeadDonut = ({ data }) => {
+  const [active, setActive] = useState(null);
+  const rows = useMemo(() => [...data].sort((x, y) => y.value - x.value)
+    .map((d, i) => ({ ...d, color: STATUS_DONUT_COLORS[i % STATUS_DONUT_COLORS.length] })), [data]);
+  const total = rows.reduce((n, r) => n + r.value, 0);
+  const pct = (v) => (total ? Math.round((v / total) * 100) : 0);
+  const shown = active != null ? rows[active] : null;
   return (
-    <Box sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1, boxShadow: 2 }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 12, fontWeight: 600 }}>
-        <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: d.payload.fill || d.color }} />
-        {d.name}: {d.value}
+    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3, flexWrap: 'wrap' }}>
+      <Box sx={{ position: 'relative', width: 168, height: 168, flexShrink: 0 }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie
+              data={rows} dataKey="value" nameKey="name" cx="50%" cy="50%"
+              innerRadius={56} outerRadius={78} paddingAngle={rows.length > 1 ? 2 : 0} cornerRadius={4}
+              stroke="none" startAngle={90} endAngle={-270} isAnimationActive={false}
+              onMouseEnter={(_, i) => setActive(i)} onMouseLeave={() => setActive(null)}
+            >
+              {rows.map((r, i) => (
+                <Cell key={r.status || r.name} fill={r.color} opacity={active == null || active === i ? 1 : 0.35} style={{ cursor: 'pointer', transition: 'opacity 120ms ease' }} />
+              ))}
+            </Pie>
+          </PieChart>
+        </ResponsiveContainer>
+        {/* Centre label: total, or the hovered status */}
+        <Box sx={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+          <Box sx={{ fontSize: 24, fontWeight: 700, lineHeight: 1, fontVariantNumeric: 'tabular-nums', color: shown ? shown.color : 'text.primary' }}>
+            {(shown ? shown.value : total).toLocaleString()}
+          </Box>
+          <Box sx={{ mt: 0.5, fontSize: 11, color: 'text.secondary', maxWidth: 96, textAlign: 'center', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {shown ? `${shown.name} · ${pct(shown.value)}%` : 'Total leads'}
+          </Box>
+        </Box>
+      </Box>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'auto auto auto', columnGap: 1.5, rowGap: 0.25, alignItems: 'center', minWidth: 0 }}>
+        {rows.map((r, i) => (
+          <Box
+            key={r.status || r.name}
+            onMouseEnter={() => setActive(i)} onMouseLeave={() => setActive(null)}
+            sx={{ display: 'contents', '& > *': { py: 0.5, opacity: active == null || active === i ? 1 : 0.45, transition: 'opacity 120ms ease' } }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.875, minWidth: 0 }}>
+              <Box sx={{ width: 10, height: 10, borderRadius: '3px', bgcolor: r.color, flexShrink: 0 }} />
+              <Box sx={{ fontSize: 12.5, color: 'text.primary', whiteSpace: 'nowrap' }}>{r.name}</Box>
+            </Box>
+            <Box sx={{ fontSize: 12.5, fontWeight: 700, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{r.value.toLocaleString()}</Box>
+            <Box sx={{ fontSize: 11.5, color: 'text.secondary', textAlign: 'right', fontVariantNumeric: 'tabular-nums', minWidth: 32 }}>{pct(r.value)}%</Box>
+          </Box>
+        ))}
       </Box>
     </Box>
   );
@@ -197,26 +239,9 @@ const ACCENT = {
 
 const OperationsPulse = ({ kpis, deltas, health, onKpiClick, lastVisitAt }) => {
   const theme = useTheme();
-  const h = HEALTH_META[health] ?? HEALTH_META.amber;
 
   return (
     <Box>
-      {/* Health bar + last visit */}
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-          <Box sx={{
-            width: 7, height: 7, borderRadius: '50%', bgcolor: h.color,
-            boxShadow: `0 0 5px 1.5px ${alpha(theme.palette[health === 'green' ? 'success' : health === 'red' ? 'error' : 'warning'].main, 0.35)}`,
-          }} />
-          <Typography sx={{ fontSize: 11, fontWeight: 600, color: h.color, letterSpacing: '0.01em' }}>{h.label}</Typography>
-        </Box>
-        {lastVisitAt && (
-          <Typography sx={{ fontSize: 10, color: 'text.disabled' }}>
-            Last visit: {fmtShortDate(lastVisitAt)}
-          </Typography>
-        )}
-      </Box>
-
       {/* KPI grid */}
       <Box sx={{
         display: 'grid',
@@ -226,6 +251,10 @@ const OperationsPulse = ({ kpis, deltas, health, onKpiClick, lastVisitAt }) => {
         {kpis.map((kpi) => {
           const a = ACCENT[kpi.accent] || ACCENT.neutral;
           const delta = deltas?.[kpi.key];
+          // Alert cards (red / amber) get a faint tint and coloured border so they stand out at a glance;
+          // everything else stays neutral.
+          const alertTone = kpi.accent === 'red' ? 'error' : kpi.accent === 'amber' ? 'warning' : null;
+          const toneMain = alertTone ? theme.palette[alertTone].main : null;
           return (
             <Card
               key={kpi.label}
@@ -241,72 +270,69 @@ const OperationsPulse = ({ kpis, deltas, health, onKpiClick, lastVisitAt }) => {
                 position: 'relative',
                 display: 'flex',
                 flexDirection: 'column',
-                px: 1.5, pt: 1.5, pb: 1.25,
+                justifyContent: 'center',
+                minHeight: 76,
+                px: 2, py: 1.5,
                 cursor: 'pointer',
                 borderRadius: '12px',
                 border: '1px solid',
-                borderColor: 'divider',
-                bgcolor: 'background.paper',
+                borderColor: toneMain ? alpha(toneMain, 0.28) : 'divider',
+                bgcolor: toneMain ? alpha(toneMain, 0.035) : 'background.paper',
+                boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
                 transition: 'box-shadow 150ms ease, border-color 150ms ease, transform 150ms ease',
                 '&:hover': {
-                  boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
-                  borderColor: alpha(theme.palette.primary.main, 0.25),
+                  boxShadow: '0 4px 14px rgba(15,23,42,0.08)',
+                  borderColor: toneMain ? alpha(toneMain, 0.5) : alpha(theme.palette.primary.main, 0.35),
                   transform: 'translateY(-1px)',
                 },
                 '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: '2px' },
               }}
             >
-              {/* Icon + label row */}
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1 }}>
-                <Box aria-hidden="true" sx={{
-                  width: 30, height: 30, borderRadius: '8px', flexShrink: 0,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  bgcolor: a.iconBg, color: a.iconColor,
-                }}>
-                  {kpi.icon || null}
+              {/* Left: icon + label, context underneath. Right: the number. */}
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.875, mb: 0.75 }}>
+                    <Box aria-hidden="true" sx={{
+                      width: 26, height: 26, borderRadius: '7px', flexShrink: 0,
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      bgcolor: a.iconBg, color: a.iconColor,
+                    }}>
+                      {kpi.icon || null}
+                    </Box>
+                    <Box sx={{
+                      fontSize: 10.5, fontWeight: 600, color: 'text.secondary',
+                      lineHeight: 1.2, letterSpacing: '0.04em', textTransform: 'uppercase',
+                      minWidth: 0, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
+                    }}>
+                      {kpi.label}
+                    </Box>
+                  </Box>
+                  <Box sx={{ fontSize: 11.5, fontWeight: toneMain ? 600 : 400, color: alertTone === 'error' ? 'error.main' : alertTone === 'warning' ? 'warning.dark' : 'text.secondary', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pl: '34px' }}>
+                    {kpi.sub}
+                  </Box>
                 </Box>
-                <Box sx={{
-                  fontSize: 10.5, fontWeight: 600, color: 'text.secondary',
-                  lineHeight: 1.2, letterSpacing: '0.04em', textTransform: 'uppercase',
-                  flex: 1,
-                }}>
-                  {kpi.label}
+                <Box sx={{ flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.25 }}>
+                  <Box sx={{
+                    fontSize: 28, fontWeight: 700, lineHeight: 1, pr: 0.25,
+                    letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums',
+                    // The number carries the status: red / amber when it needs action, plain otherwise.
+                    color: kpi.accent === 'red' ? 'error.main' : kpi.accent === 'amber' ? 'warning.dark' : 'text.primary',
+                  }}>
+                    {kpi.value}
+                  </Box>
+                  {typeof delta === 'number' && delta !== 0 && (
+                    <Box sx={{
+                      fontSize: 9, fontWeight: 700, lineHeight: 1,
+                      px: 0.5, py: 0.25, borderRadius: '6px',
+                      color: delta > 0 ? 'success.dark' : 'error.dark',
+                      bgcolor: delta > 0 ? 'rgba(46,202,106,0.1)' : 'rgba(255,77,77,0.1)',
+                    }}>
+                      {delta > 0 ? '+' : ''}{delta}
+                    </Box>
+                  )}
                 </Box>
               </Box>
 
-              {/* Hero number */}
-              <Box sx={{
-                fontSize: { xs: 26, sm: 28 }, fontWeight: 700, lineHeight: 1,
-                letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums',
-                color: 'text.primary', mb: 0.35,
-              }}>
-                {kpi.value}
-              </Box>
-
-              {/* Secondary context */}
-              <Box sx={{ fontSize: 11, color: 'text.secondary', lineHeight: 1.3 }}>
-                {kpi.sub}
-              </Box>
-
-              {/* Delta badge */}
-              {typeof delta === 'number' && delta !== 0 && (
-                <Box sx={{
-                  position: 'absolute', top: 8, right: 8,
-                  fontSize: 9, fontWeight: 700, lineHeight: 1,
-                  px: 0.5, py: 0.25, borderRadius: '6px',
-                  color: delta > 0 ? 'success.dark' : 'error.dark',
-                  bgcolor: delta > 0 ? 'rgba(46,202,106,0.1)' : 'rgba(255,77,77,0.1)',
-                }}>
-                  {delta > 0 ? '+' : ''}{delta}
-                </Box>
-              )}
-
-              {/* Subtle accent dot */}
-              <Box sx={{
-                position: 'absolute', bottom: 8, right: 10,
-                width: 5, height: 5, borderRadius: '50%',
-                bgcolor: a.dot, opacity: 0.5,
-              }} />
             </Card>
           );
         })}
@@ -704,8 +730,8 @@ export default function SupervisorDashboard({ onNavigate }) {
         sub: hotLeads > 0 ? 'need attention' : 'none urgent',
         accent: hotLeads > 0 ? 'red' : 'green',
         view: 'leads',
-        filter: { priority: 'Urgent' },
-        title: 'View urgent leads',
+        filter: { view: 'p1' },
+        title: 'View P1 (hot) leads',
       },
       {
         key: 'callbacksDue',
@@ -868,7 +894,7 @@ export default function SupervisorDashboard({ onNavigate }) {
             title="Lead Distribution"
             subtitle="Leads by status"
             icon={<InventoryIcon sx={{ fontSize: 16, color: 'primary.main' }} />}
-            contentSx={{ p: 1.5 }}
+            contentSx={{ p: 1.5, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}
           >
             {queuesLoading && !queuesRaw ? (
               sectionLoading('queues')
@@ -880,29 +906,7 @@ export default function SupervisorDashboard({ onNavigate }) {
                 <Box sx={{ mt: 1, fontSize: 13, color: 'text.secondary' }}>No lead data available.</Box>
               </Box>
             ) : (
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <ResponsiveContainer width="100%" height={190}>
-                    <PieChart>
-                      <Pie data={donutData} cx="50%" cy="50%" innerRadius={48} outerRadius={74} paddingAngle={2} dataKey="value" nameKey="name">
-                        {donutData.map((entry, index) => (
-                          <Cell key={entry.status} fill={STATUS_DONUT_COLORS[index % STATUS_DONUT_COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <RTooltip content={<DonutTooltip />} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </Box>
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, flexShrink: 0, pr: 0.5 }}>
-                  {donutData.map((entry, index) => (
-                    <Box key={entry.status} sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                      <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: STATUS_DONUT_COLORS[index % STATUS_DONUT_COLORS.length], flexShrink: 0 }} />
-                      <Box sx={{ fontSize: 11.5, color: 'text.secondary', maxWidth: 90, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{entry.name}</Box>
-                      <Box sx={{ fontSize: 12, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{entry.value}</Box>
-                    </Box>
-                  ))}
-                </Box>
-              </Box>
+              <LeadDonut data={donutData} />
             )}
           </AppCard>
 
@@ -912,7 +916,7 @@ export default function SupervisorDashboard({ onNavigate }) {
             title="Applications"
             subtitle="Application pipeline overview"
             icon={<AssignmentOutlinedIcon sx={{ fontSize: 16, color: 'primary.main' }} />}
-            contentSx={{ p: 1.25, pb: 0.75 }}
+            contentSx={{ p: 1.25, pb: 0.75, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}
           >
             <ApplicationsSummary onNavigate={onNavigate} />
           </AppCard>

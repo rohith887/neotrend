@@ -1,4 +1,8 @@
 const mongoose = require('mongoose');
+const crypto = require('node:crypto');
+const operations = require('./workflowOperation.service');
+const Operation = require('../models/WorkflowOperation');
+const { agentDefinition } = require('./disposition.service');
 const Interaction = require('../models/Interaction');
 const Disposition = require('../models/Disposition');
 const Lead        = require('../models/Lead');
@@ -10,6 +14,7 @@ const ApiError    = require('../utils/ApiError');
 const { syncReferralStatus } = require('./referral.service');
 const lifecycle   = require('./lifecycle.service');
 const notificationService = require('./notification.service');
+const { localClockToUtc, businessTimezone } = require('../utils/dateTime');
 // RNR rules (3 attempts per lead per business calendar day) live in
 // rnr.service — the single source of truth shared by the submission gate,
 // the availability queue, the dashboard KPIs and the Assigned Leads drawer.
@@ -25,13 +30,19 @@ const {
 } = require('./rnr.service');
 
 // ── Accidental duplicate-save guard ─────────────────────────────
-// The audit found near-identical Interaction rows (same lead + agent +
-// disposition, seconds apart). Rapid re-dials that legitimately complete
-// take longer than a click, so a second interaction for the same lead +
-// disposition from the same agent within this window is treated as an
-// accidental double-submit and rejected rather than creating a duplicate
-// call/disposition row that inflates every report.
+// Preserve the old four-second guard for callers with neither a request key
+// nor a real Call ID. New callers identify an intent explicitly, and distinct
+// actual calls remain distinct even within this window. Atomic Lead fencing,
+// rather than this preliminary read, prevents concurrent acceptance.
 const DUP_WINDOW_MS = 4000;
+
+// ── TEMPORARY dialer integration bypass ─────────────────────────
+// The dialer does not yet provide reliable answered-call evidence, so agents
+// must be able to record Connected without a confirmed answered Call record.
+// Set this to true (or restore the unconditional check) once the dialer
+// integration is complete. Authentication, ownership, call-id matching and the
+// duplicate / concurrency guards below remain enforced.
+const CONNECTED_CALL_EVIDENCE_REQUIRED = false;
 
 // ── @mention resolution ─────────────────────────────────────────
 // Users that may be referenced with "@Name" inside remarks. A mention is
@@ -79,36 +90,18 @@ const resolveMentionUsers = async (mentions) => {
 // one connected alert stream: if an agent (or supervisor, or another
 // counselor) mentions a counselor, that counselor sees it in their Alerts.
 // The actor never alerts themselves; invalid/unknown recipients are skipped.
-const notifyMentionedUsers = async ({ mentionedUsers, actorId, senderName, leadId, leadRef, leadLabel, message }) => {
-  for (const m of mentionedUsers || []) {
-    const recipientId = m.user;
-    if (!recipientId || String(recipientId) === String(actorId)) continue;
-    try {
-      await Notification.create({
-        user: recipientId,
-        type: 'supervisor-mention',
-        title: `${senderName} mentioned you`,
-        body: message,
-        lead: leadId,
-        sender: actorId,
-        meta: new Map(Object.entries({
-          senderName: String(senderName),
-          leadRef:    String(leadRef),
-          leadStudent: String(leadLabel),
-        }).map(([k, v]) => [k, String(v)])),
-      });
-    } catch (err) {
-      // A mention must never block the disposition save.
-      console.error('[interaction] mention alert failed:', err?.message);
-    }
+const notifyMentionedUsers = async ({ mentionedUsers, actorId, senderName, leadId, leadRef, leadLabel, message, operationId, at }) => {
+  for (const mention of mentionedUsers || []) {
+    if (!mention.user || String(mention.user) === String(actorId)) continue;
+    const id = operations.hash({ operationId: String(operationId), recipient: String(mention.user), type: 'mention' }).slice(0, 24);
+    await Notification.updateOne({ _id: id }, { $setOnInsert: {
+      user: mention.user, type: 'supervisor-mention', title: `${senderName} mentioned you`.slice(0, 200),
+      body: String(message).slice(0, 1000), lead: leadId, sender: actorId, createdAt: at,
+      meta: { senderName: String(senderName), leadRef: String(leadRef), leadStudent: String(leadLabel) },
+    } }, { upsert: true, runValidators: true, timestamps: false });
   }
 };
 
-// ── Lead status derived from disposition name ────────────────────
-// RNR is "ring no response" — the lead stays assigned to the agent and is
-// re-queued. 'Not Interested' terminates the lead. Everything else that
-// requires a callback (e.g. 'Callback', 'P2 - Needs Parent Discussion')
-// becomes 'callback' so the fetch strategy re-surfaces it to the agent.
 const DISPOSITION_TO_LEAD_STATUS = {
   'RNR':            'assigned',
   'Not Interested': 'completed',
@@ -145,9 +138,12 @@ const missingProfileFields = (lead) =>
  */
 const buildCallbackDateTime = (date, time) => {
   if (!date || !time) return null;
-  const iso = `${date}T${time}:00`;
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : d;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return null;
+  const [year, month, day] = date.split('-').map(Number);
+  const [hour, minute] = time.split(':').map(Number);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day || hour > 23 || minute > 59) return null;
+  return localClockToUtc(businessTimezone, year, month, day, hour, minute);
 };
 
 /**
@@ -157,7 +153,7 @@ const buildCallbackDateTime = (date, time) => {
  * @param {string}   roleName  - req.role.name (ownership enforcement)
  * @param {object}   payload   - validated body from controller
  */
-const createInteraction = async (agentId, roleName, payload) => {
+const prepareInteraction = async (agentId, roleName, payload, entity, keyed) => {
   const {
     leadId,
     dispositionId,
@@ -170,19 +166,58 @@ const createInteraction = async (agentId, roleName, payload) => {
     durationSec   = 0,
     mentions      = undefined,
     callId        = null,
+    catalog,
+    qualifyForCounselor = false,
+    applicationId = null,
   } = payload;
 
   // ── Validate referenced documents exist ─────────────────────
-  const [lead, disposition] = await Promise.all([
-    Lead.findById(leadId),
+  let [storedLead, disposition] = await Promise.all([
+    Lead.findById(leadId).select('+dispositionOperation').lean(),
     Disposition.findById(dispositionId),
   ]);
+  // Business validation retains Mongoose defaults, but the acceptance fence
+  // must compare the actual stored values. Legacy Leads can lack fields added
+  // with defaults later; a hydrated default is not a concurrent DB change.
+  let lead = storedLead ? Lead.hydrate(storedLead) : null;
 
   if (!lead)        throw new ApiError(404, 'Lead not found');
   if (!disposition) throw new ApiError(404, 'Disposition not found');
+  if (!disposition.isActive) throw new ApiError(400, 'This disposition is inactive');
+  const standard = agentDefinition(disposition);
+  if (catalog !== undefined && catalog !== 'agent') throw new ApiError(400, 'Invalid disposition catalog');
+  if (catalog === 'agent' && !standard) throw new ApiError(400, 'Select a supported Agent call status');
+  if (typeof qualifyForCounselor !== 'boolean') throw new ApiError(400, 'Invalid qualification decision');
+  if (qualifyForCounselor && !standard) throw new ApiError(400, 'Qualification decision requires a standardized call status');
+  if (standard && qualifyForCounselor && !standard.allowsQualification) throw new ApiError(400, 'This outcome cannot qualify a student');
+  if (standard && !qualifyForCounselor && interestLevel) throw new ApiError(400, 'Record a separate qualification decision before setting priority');
+  if (standard && qualifyForCounselor && !['P1', 'P2', 'P3'].includes(interestLevel)) throw new ApiError(400, 'Select a qualification priority');
+  let application = null;
+  if (applicationId) {
+    if (!standard?.applicationContext || !mongoose.isValidObjectId(applicationId)) throw new ApiError(400, 'Invalid application context');
+    application = await require('../models/Application').findOne({ _id: applicationId, lead: lead._id }).select('_id').lean();
+    if (!application) throw new ApiError(400, 'Application does not belong to this student');
+  }
+
+  // Check the same Lead snapshot that supplies the acceptance fence. Checking
+  // an earlier read would let a command prepared across another acceptance
+  // replace its head while its Interaction is still awaiting recovery.
+  if (lead.dispositionOperation) {
+    const previous = await Operation.findById(lead.dispositionOperation).lean();
+    if (previous && previous.state !== 'complete') {
+      const recovered = await operations.reconcileOne(previous._id);
+      if (recovered?.state !== 'complete') throw new ApiError(409, 'Previous disposition is committed; related updates are pending. Retry shortly.', undefined, 'IDEMPOTENCY_PREVIOUS_PENDING');
+      storedLead = await Lead.findById(leadId).select('+dispositionOperation').lean();
+      lead = storedLead ? Lead.hydrate(storedLead) : null;
+      if (!lead || String(lead.dispositionOperation) !== String(previous._id)) {
+        throw new ApiError(409, 'Another disposition was accepted. Reload before starting a new request.');
+      }
+    }
+  }
 
   // ── Ownership guard — agents/counselors can only log calls on their own leads ──
   const upperRole  = String(roleName).toUpperCase();
+  if (upperRole === 'COUNSELOR') await require('./counselorAccess.service').assertStudent(agentId, lead._id);
   const isSupervisor = upperRole === 'SUPERVISOR';
   const isCounselor  = upperRole === 'COUNSELOR';
   const isAssigned   = lead.assignedTo && String(lead.assignedTo) === String(agentId);
@@ -198,10 +233,17 @@ const createInteraction = async (agentId, roleName, payload) => {
   // Assist Feedback stays complete. Wrong/mismatched call ids are rejected
   // rather than silently mis-linked.
   let callRefId = null;
+  let linkedCall = null;
   if (callId) {
     const call = await Call.findOne({ _id: callId, agent: agentId, lead: lead._id });
     if (!call) throw new ApiError(400, 'Invalid call reference for this lead');
+    if (call.interaction || await Interaction.exists({ call: call._id })) throw new ApiError(409, 'This call already has a disposition');
     callRefId = call._id;
+    linkedCall = call;
+  }
+  const answered = Boolean(linkedCall?.answeredAt || ['answered', 'connected'].includes(linkedCall?.status));
+  if (CONNECTED_CALL_EVIDENCE_REQUIRED && standard?.code === 'CONNECTED' && !answered) {
+    throw new ApiError(400, 'Connected requires this student\'s answered call');
   }
 
   // ── RNR daily limit ─────────────────────────────────────────
@@ -229,9 +271,11 @@ const createInteraction = async (agentId, roleName, payload) => {
       lead: lead._id,
       agent: agentId,
       disposition: disposition._id,
+      // An actual different Call ID is a distinct attempt, even seconds later.
+      ...(callRefId ? { call: callRefId } : {}),
       calledAt: { $gte: dupStart },
     }).sort({ calledAt: -1 }).lean();
-    if (recentDup) {
+    if (!keyed && recentDup) {
       throw new ApiError(
         400,
         'This disposition was just saved for this lead. Avoid submitting the same disposition twice in quick succession.'
@@ -269,7 +313,7 @@ const createInteraction = async (agentId, roleName, payload) => {
   // Mirror of the frontend gate — Callback / RNR / Not Interested submit
   // even with an incomplete profile. Interested blocks until the profile
   // fields are filled in.
-  if (disposition.requiresProfile) {
+  if (standard ? qualifyForCounselor : disposition.requiresProfile) {
     const missing = missingProfileFields(lead);
     if (missing.length) {
       throw new ApiError(
@@ -280,6 +324,7 @@ const createInteraction = async (agentId, roleName, payload) => {
   }
 
   // ── Build callbackDateTime ───────────────────────────────────
+  if (standard && !standard.requiresCallback && (callbackDate || callbackTime)) throw new ApiError(400, 'This status does not schedule a callback');
   const callbackDateTime = buildCallbackDateTime(callbackDate, callbackTime);
 
   const needsCallback = disposition.requiresCallback && !NEVER_REQUIRES_CALLBACK.has(disposition.name);
@@ -296,12 +341,16 @@ const createInteraction = async (agentId, roleName, payload) => {
   // emit connected alerts to the mentioned users (see notifyMentionedUsers).
   const mentionedUsers = await resolveMentionUsers(mentions);
 
-  const interaction = await Interaction.create({
+  const interaction = new Interaction({
+    _id: entity,
     lead: lead._id,
     agent: agentId,
     call: callRefId || undefined,
     disposition: disposition._id,
     dispositionName: disposition.name,
+    ...(standard ? { dispositionCode: standard.code, qualificationDecision: qualifyForCounselor,
+      connectionOutcome: !['RNR', 'NOT_REACHABLE'].includes(standard.code) && answered ? 'connected' : 'not-connected' } : {}),
+    application: application?._id,
     dispositionType: disposition.type,
     dispositionPriority: disposition.priority,
     interestLevel: interestLevel || null,
@@ -316,33 +365,10 @@ const createInteraction = async (agentId, roleName, payload) => {
     calledAt: new Date(),
   });
 
-  // ── Call back-link ──────────────────────────────────────────
-  // Completes the chain in the other direction: the Call document gets its
-  // `interaction` field set. Best-effort — a failed link must never undo the
-  // disposition save, and the link never overrides the call's own status
-  // (the gateway owns the lifecycle).
-  if (callRefId) {
-    Call.updateOne({ _id: callRefId }, { $set: { interaction: interaction._id } }).catch(() => {});
-  }
-
-  // ── Mentioned-user alerts (connected Agent/Counselor/Supervisor alerts) ──
-  // Fire-and-forget so a notification write can never block the save.
-  if (mentionedUsers && mentionedUsers.length) {
-    const actor = await User.findById(agentId).select('firstName lastName').lean().catch(() => null);
-    const senderName = actor ? [actor.firstName, actor.lastName].filter(Boolean).join(' ') : 'A team member';
-    const leadLabel = String(lead.studentName || '').trim() || 'Student';
-    const leadRef = String(lead.referenceId || lead._id);
-    notifyMentionedUsers({
-      mentionedUsers,
-      actorId: agentId,
-      senderName,
-      leadId: lead._id,
-      leadRef,
-      leadLabel,
-      message: remarks || 'You were mentioned on this lead',
-    }).catch(() => {});
-  }
-  const newStatus = needsCallback
+  const newStatus = standard && !needsCallback
+    ? (qualifyForCounselor ? 'in-progress' : standard.code === 'NOT_ELIGIBLE' ? 'completed'
+      : standard.code === 'RNR' || ['fetched', 'callback'].includes(lead.status) ? 'assigned' : lead.status)
+    : needsCallback
     ? 'callback'
     : (DISPOSITION_TO_LEAD_STATUS[disposition.name] || 'in-progress');
 
@@ -356,7 +382,9 @@ const createInteraction = async (agentId, roleName, payload) => {
   const isDropLead = disposition.name === 'Drop Lead';
   const setFields = {
     currentDisposition: disposition._id,
-    interestLevel:      interestLevel || lead.interestLevel,
+    // Only write an explicit qualification priority. A submission without one
+    // must not overwrite a concurrent profile edit with a stale capture.
+    ...(interestLevel ? { interestLevel } : {}),
     // Preserve the current working status for a pending drop; other
     // dispositions advance status as before.
     status:             isDropLead ? (lead.status || 'assigned') : newStatus,
@@ -365,8 +393,23 @@ const createInteraction = async (agentId, roleName, payload) => {
     // (by the same agent for callbacks/RNRs, or reassigned by a supervisor).
     fetchedBy:          null,
     fetchedAt:          null,
-    ...(newStatus === 'completed' ? { submittedAt: new Date(), submittedBy: agentId } : {}),
+    ...(newStatus === 'completed' && !standard ? { submittedAt: new Date(), submittedBy: agentId } : {}),
   };
+  // Stamp first qualification without changing disposition, Agent ownership,
+  // callback limits, or the lifecycle transition below. Legacy history supplies
+  // the original timestamp when this record qualified before queue support.
+  const queueAccess = require('./counselorAccess.service');
+  if (isCounselor && (lead.counselingStatus || 'not-started') === 'not-started' &&
+      (qualifyForCounselor || disposition.name === 'Interested' || ['P1', 'P2', 'P3'].includes(disposition.priority))) {
+    setFields.counselingStatus = 'in-progress';
+  }
+  if (!lead.counselorEligibleAt && !isDropLead && (standard ? qualifyForCounselor : require('../utils/agentLeadBucketRules').isQualified({
+    ...lead.toObject(), status: newStatus, _disposition: disposition, _latestInteraction: { dispositionName: disposition.name },
+  }))) {
+    const [priorQualification] = await queueAccess.snapshot({ _id: lead._id });
+    setFields.counselorEligibleAt = queueAccess.eligibleAt({ ...priorQualification, lastCallAt: new Date(),
+      lifecycleUpdatedAt: null, assignedAt: null, counselorAssignedAt: null });
+  }
   const pushFields = {
     // Audit trail — every disposition change is recorded on the lead.
     dispositionHistory: {
@@ -387,77 +430,176 @@ const createInteraction = async (agentId, roleName, payload) => {
     };
   }
 
-  await Lead.updateOne(
-    { _id: lead._id },
-    { $set: setFields, $push: pushFields }
-  );
+  const targetStage = standard ? (qualifyForCounselor ? 'INTERESTED' : null)
+    : lifecycle.stageFromDisposition({ disposition, callIndex: priorCalls + 1, currentStage: previousStage });
+  // Freeze the command in the private receipt before attempting the atomic
+  // Lead fence. Recovery never guesses a command from similar-looking data.
+  return { doc: interaction, effects: { dispositionName: disposition.name, targetStage }, command: {
+    interaction: interaction.toObject(), setFields, pushFields,
+    targetStage, isDropLead, role: upperRole, followUpType: standard?.taskType || null,
+    dropRecipients: isDropLead ? await (async () => {
+      const role = await require('../models/Role').findOne({ name: 'SUPERVISOR', isActive: true }).select('_id').lean();
+      return role ? (await User.find({ role: role._id, status: 'active' }).select('_id').lean()).map(user => user._id) : [];
+    })() : [],
+    guard: { updatedAt: storedLead.updatedAt, previous: storedLead.dispositionOperation || null,
+      assignedTo: storedLead.assignedTo || null, fetchedBy: storedLead.fetchedBy || null,
+      counselorAssigned: storedLead.counselorAssigned || null, counselorAssignedAt: storedLead.counselorAssignedAt || null,
+      status: storedLead.status ?? null, currentDisposition: storedLead.currentDisposition || null,
+      lifecycleStage: storedLead.lifecycleStage ?? null, dropStatus: storedLead.dropStatus ?? null,
+      interestLevel: storedLead.interestLevel ?? null, counselingStatus: storedLead.counselingStatus ?? null,
+      counselorEligibleAt: storedLead.counselorEligibleAt ?? null },
+  } };
+};
 
-  // ── Supervisor drop-request alert ────────────────────────────
-  // A Drop Lead submission is supervisor-gated: the lead is now Drop Pending
-  // and every supervisor is alerted immediately with the student name, lead
-  // ref, who dropped it, the reason and the current Drop Pending state so
-  // they can Approve or Deny straight from the Alerts page. The request-time
-  // guard (rejecting a second request while already pending) guarantees one
-  // alert per drop attempt — never duplicates.
-  if (isDropLead) {
-    const actorUser = await User.findById(agentId).select('firstName lastName email').lean().catch(() => null);
-    const actorName = actorUser
-      ? [actorUser.firstName, actorUser.lastName].filter(Boolean).join(' ').trim() || actorUser.email || ''
-      : '';
-    await notificationService.createDropRequestAlert({
-      leadId: lead._id,
-      referenceId: String(lead.referenceId || ''),
-      studentName: String(lead.studentName || '').trim(),
-      actorId: agentId,
-      actorName,
-      reason: String(remarks || '').trim(),
-    });
+const assertOwner = async (agentId, roleName, leadId, { replay = false } = {}) => {
+  if (!mongoose.isValidObjectId(leadId)) throw new ApiError(400, 'Invalid lead id');
+  const lead = await Lead.findById(leadId).select('+dispositionOperation');
+  if (!lead) throw new ApiError(404, 'Lead not found');
+  const role = String(roleName).toUpperCase();
+  if (role === 'COUNSELOR') {
+    const access = require('./counselorAccess.service');
+    const snapshot = await access.assertStudent(agentId, leadId, { active: !replay });
+    // A committed Not Interested/Drop outcome can itself close the student.
+    // Reading that receipt is allowed only while the same claim remains live;
+    // preparation and acceptance still enforce all active-workflow gates.
+    if (!access.owns(snapshot, agentId)) throw new ApiError(403, 'Fetch Student to claim this student before taking action');
   }
-
-  // Sync referral status when the lead's lifecycle stage changes
-  syncReferralStatus(lead._id, agentId).catch(() => {});
-
-  // ── Lifecycle transition (real business action: a disposition was saved) ──
-  // Terminal "Not Interested" may be entered from anywhere; every other move
-  // is forward-only so routine callbacks can never drag back an application.
-  const targetStage = lifecycle.stageFromDisposition({
-    disposition,
-    callIndex: priorCalls + 1,
-    currentStage: previousStage,
-  });
-  let freshLead = null;
-  if (targetStage) {
-    freshLead = await lifecycle.applyTransition({
-      leadId: lead._id,
-      actorId: agentId,
-      toStage: targetStage,
-      source: 'disposition',
-      forwardOnly: targetStage !== 'NOT_INTERESTED',
-      note: remarks || undefined,
-    }).catch(async (err) => {
-      console.error('[lifecycle] transition failed:', err?.message);
-      return lifecycle.populatedLead(Lead.findById(lead._id));
-    });
-  } else {
-    freshLead = await lifecycle.populatedLead(Lead.findById(lead._id));
+  if (!['COUNSELOR', 'SUPERVISOR'].includes(role) &&
+      ![lead.assignedTo, lead.fetchedBy].some(id => String(id || '') === String(agentId))) {
+    throw new ApiError(403, 'Forbidden: you are not assigned to this lead');
   }
+  return lead;
+};
 
-  // ── Activity log ─────────────────────────────────────────────
-  await Activity.create({
-    user: agentId,
-    type: 'DISPOSITION_SAVED',
-    lead: lead._id,
-    metadata: new Map([
-      ['dispositionName', disposition.name],
-      ['interactionId',   String(interaction._id)],
-      ['leadRef',         lead.referenceId],
-    ]),
+const createInteraction = async (agentId, roleName, payload, requestKey) => {
+  // Authorization is checked on every replay, before looking up its receipt.
+  await assertOwner(agentId, roleName, payload.leadId, { replay: true });
+  const input = Object.fromEntries(['leadId', 'dispositionId', 'interestLevel', 'remarks', 'callbackDate', 'callbackTime',
+    'education', 'reference', 'durationSec', 'mentions', 'callId', 'catalog', 'qualifyForCounselor', 'applicationId'].filter(key => payload[key] !== undefined).map(key => [key, payload[key]]));
+  const key = requestKey || (payload.callId ? `call:${payload.callId}` : crypto.randomUUID());
+  const result = await operations.run({ actor: agentId, scope: 'interaction:create', key, payload: input,
+    model: 'Interaction', lead: payload.leadId, action: 'created', prepare: entity =>
+      prepareInteraction(agentId, roleName, input, entity, Boolean(requestKey || payload.callId)) });
+  const interaction = await Interaction.findById(result.id).lean();
+  return { interaction, lead: await lifecycle.populatedLead(Lead.findById(payload.leadId)),
+    propagation: result.propagation, replayed: result.replayed };
+};
+
+const loadCommand = async op => {
+  const receipt = await Operation.findById(op._id).select('+command').lean();
+  if (!receipt?.command) throw new Error('Disposition recovery command unavailable');
+  return receipt.command;
+};
+const persistInteraction = async (op, command) => {
+  const values = { ...command.interaction, lastMutation: op._id, createdAt: op.createdAt, updatedAt: op.createdAt };
+  await Interaction.updateOne({ _id: op.entity }, { $setOnInsert: values }, { upsert: true, runValidators: true, timestamps: false });
+};
+// Structured, PII-free diagnostics for a rejected acceptance fence. Only
+// identifiers and the names of the fields that differ are emitted; student
+// name/contact/remarks never enter this payload.
+const conflictFields = ['dispositionOperation', 'assignedTo', 'fetchedBy', 'status',
+  'currentDisposition', 'lifecycleStage', 'dropStatus', 'counselorAssigned', 'counselorAssignedAt',
+  'interestLevel', 'counselingStatus', 'counselorEligibleAt'];
+const conflictValue = value => value == null ? null
+  : value instanceof Date ? value.toISOString()
+    : typeof value === 'object' && mongoose.isValidObjectId(value) ? String(value) : value;
+const sameValue = (left, right) => String(left ?? '') === String(right ?? '');
+const logLeadConflict = async (op, command, guard) => {
+  try {
+    const actual = await Lead.findById(op.lead).select('+dispositionOperation').lean();
+    const mismatches = actual ? conflictFields
+      .map(field => ({ field, expected: conflictValue(guard[field === 'dispositionOperation' ? 'previous' : field]),
+        actual: conflictValue(actual[field]) }))
+      .filter(item => !sameValue(item.expected, item.actual)) : [];
+    console.warn('[disposition-conflict]', JSON.stringify({
+      operationId: String(op._id), operationState: op.state, leadId: String(op.lead),
+      actorId: String(op.actor), role: command.role, reason: actual ? 'fence-mismatch' : 'lead-missing',
+      updatedAtChanged: actual ? !sameValue(guard.updatedAt, actual.updatedAt) : null,
+      mismatches,
+    }));
+  } catch (diagnosticError) {
+    console.warn('[disposition-conflict]', JSON.stringify({
+      operationId: String(op._id), leadId: String(op.lead), actorId: String(op.actor),
+      role: command.role, reason: 'diagnostics-unavailable', error: diagnosticError.name,
+    }));
+  }
+};
+
+const commitOperation = async op => {
+  const owned = await Operation.exists({ _id: op._id, owner: op.owner, state: 'committing' });
+  if (!owned) throw new ApiError(409, 'This request lease changed before it could be committed.', undefined, 'IDEMPOTENCY_IN_PROGRESS');
+  const command = await loadCommand(op);
+  await assertOwner(op.actor, command.role, op.lead);
+  const { guard } = command;
+  const callback = command.interaction.callbackDateTime;
+  if (callback && new Date(callback) < new Date()) throw new ApiError(400, 'Callback date/time cannot be in the past');
+  // Fresh assertStudent above validates the live claim (including an active
+  // call). The optimistic fence uses disposition-relevant identity only:
+  //  • the renewable lease timestamp is deliberately absent (a heartbeat or
+  //    renewal must never invalidate an authorized in-flight submission);
+  //  • updatedAt is deliberately absent (an unrelated profile/assessment edit
+  //    must not block a disposition) — every field this command writes is
+  //    fenced explicitly, including interest/counseling state.
+  const filter = { _id: op.lead, dispositionOperation: guard.previous,
+    assignedTo: guard.assignedTo, fetchedBy: guard.fetchedBy,
+    status: guard.status, currentDisposition: guard.currentDisposition,
+    lifecycleStage: guard.lifecycleStage, dropStatus: guard.dropStatus,
+    interestLevel: guard.interestLevel, counselingStatus: guard.counselingStatus,
+    counselorEligibleAt: guard.counselorEligibleAt };
+  if (command.role === 'COUNSELOR') Object.assign(filter, {
+    counselorAssigned: guard.counselorAssigned, counselorAssignedAt: guard.counselorAssignedAt,
   });
+  const accepted = await Lead.updateOne(filter, { $set: { ...command.setFields, dispositionOperation: op._id }, $push: command.pushFields });
+  if (!accepted.matchedCount) {
+    await logLeadConflict(op, command, guard);
+    throw new ApiError(409, 'Lead or ownership changed while saving the disposition. Reload before starting a new request.', undefined, 'LEAD_CONFLICT');
+  }
+  // Replica set: receipt + Lead + Interaction commit together. Standalone:
+  // the Lead marker proves acceptance and the private receipt is its outbox.
+  await persistInteraction(op, command);
+};
 
-  // Additive response: `lead` carries the fresh lifecycle state so the
-  // workspace updates immediately without an extra fetch. Existing
-  // consumers reading `interaction` are unaffected.
-  return { interaction, lead: freshLead || null };
+const deliverOperation = async op => {
+  const command = await loadCommand(op);
+  await persistInteraction(op, command);
+  const interaction = await Interaction.findById(op.entity).lean();
+  const lead = await Lead.findById(op.lead).lean();
+  if (!lead) throw new Error('Disposition lead unavailable');
+  if (interaction.call) {
+    const linked = await Call.updateOne({ _id: interaction.call, agent: op.actor, lead: op.lead,
+      $or: [{ interaction: null }, { interaction: op.entity }] }, { $set: { interaction: op.entity } });
+    if (!linked.matchedCount) throw new Error('Disposition call link changed');
+  }
+  if (command.targetStage) await lifecycle.applyTransition({ leadId: op.lead, actorId: op.actor,
+    toStage: command.targetStage, source: 'disposition', forwardOnly: command.targetStage !== 'NOT_INTERESTED',
+    note: interaction.remarks || undefined, durable: true, dispositionOperation: op._id });
+  await Activity.updateOne({ _id: op._id }, { $setOnInsert: {
+    user: op.actor, type: 'DISPOSITION_SAVED', lead: op.lead, createdAt: interaction.calledAt,
+    metadata: { dispositionName: interaction.dispositionName, interactionId: String(op.entity), leadRef: lead.referenceId,
+      ...(interaction.dispositionCode ? { dispositionCode: interaction.dispositionCode, qualificationDecision: interaction.qualificationDecision,
+        applicationId: interaction.application ? String(interaction.application) : null } : {}) },
+  } }, { upsert: true, timestamps: false });
+  if (command.followUpType) {
+    const taskId = operations.hash({ interaction: String(op.entity), effect: 'follow-up' }).slice(0, 24);
+    await require('../models/Task').updateOne({ _id: taskId }, { $setOnInsert: {
+      title: interaction.dispositionName, description: interaction.remarks || '', type: command.followUpType,
+      priority: 'P3', lead: op.lead, application: interaction.application || null,
+      sourceInteraction: op.entity, assignedTo: op.actor, assignedBy: op.actor,
+      dueAt: interaction.callbackDateTime, createdAt: interaction.calledAt,
+      status: interaction.callbackCompletedAt ? 'done' : 'pending', completedAt: interaction.callbackCompletedAt || null,
+    } }, { upsert: true, runValidators: true, timestamps: false });
+  }
+  const actor = await User.findById(op.actor).select('firstName lastName email').lean();
+  const senderName = actor ? [actor.firstName, actor.lastName].filter(Boolean).join(' ') || actor.email : 'A team member';
+  await notifyMentionedUsers({ mentionedUsers: interaction.mentionedUsers, actorId: op.actor, senderName,
+    leadId: op.lead, leadRef: lead.referenceId, leadLabel: lead.studentName,
+    message: interaction.remarks || 'You were mentioned on this lead', operationId: op._id, at: interaction.calledAt });
+  if (command.isDropLead) await notificationService.createDropRequestAlert({ leadId: op.lead, referenceId: lead.referenceId,
+    studentName: lead.studentName, actorId: op.actor, actorName: senderName, reason: interaction.remarks,
+    operationId: op._id, at: interaction.calledAt, recipientIds: command.dropRecipients });
+  // This preexisting optional mirror remains best effort; it is not an
+  // exactly-once transport or a prerequisite for disposition acceptance.
+  await syncReferralStatus(op.lead, op.actor);
 };
 
 /**
@@ -474,6 +616,8 @@ const listByLead = async (leadId) => {
 
 module.exports = {
   createInteraction,
+  commitOperation,
+  deliverOperation,
   listByLead,
   buildCallbackDateTime,
   validateRnrLimits,

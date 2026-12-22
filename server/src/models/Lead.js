@@ -224,6 +224,26 @@ const educationHistorySchema = new mongoose.Schema(
   { _id: false }
 );
 
+// One education record (10th, 12th, Diploma, Bachelor's, Master's or a custom level). Every field is
+// optional: agents add only the levels they know.
+const academicRecordSchema = new mongoose.Schema(
+  {
+    level:       { type: String, trim: true, default: '' },
+    institution: { type: String, trim: true, default: '' },
+    board:       { type: String, trim: true, default: '' },
+    stream:      { type: String, trim: true, default: '' },
+    year:        { type: String, trim: true, default: '' },
+    score:       { type: String, trim: true, default: '' },
+    scoreType:   { type: String, trim: true, default: '' }, // grading system
+    country:     { type: String, trim: true, default: '' },
+    city:        { type: String, trim: true, default: '' },
+    language:    { type: String, trim: true, default: '' }, // language of instruction
+    startDate:   { type: String, trim: true, default: '' },
+    endDate:     { type: String, trim: true, default: '' },
+  },
+  { _id: false }
+);
+
 const testScoresSchema = new mongoose.Schema(
   {
     GRE:   { type: String, trim: true, default: '' },
@@ -281,6 +301,7 @@ const documentChecklistSchema = new mongoose.Schema(
 const leadSchema = new mongoose.Schema(
   {
     referenceId: { type: String, required: true, unique: true, index: true },
+    studentUser: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     // Max 200 characters, checked only when the name is new or changed: save() validates every loaded
     // path, so a plain `maxlength` would block saving existing leads whose name is already longer.
     studentName: {
@@ -308,6 +329,10 @@ const leadSchema = new mongoose.Schema(
     referenceName: { type: String, trim: true },
     referenceMobile: { type: String, trim: true },
     interestLevel: { type: String, trim: true },
+    // Set when someone flags the lead as P1 straight from the workspace ("Move to P1"), so
+    // the P1 Created KPI can count it alongside P1 call outcomes.
+    p1MovedAt: { type: Date, index: true },
+    p1MovedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     source: { type: mongoose.Schema.Types.ObjectId, ref: 'LeadSource', index: true },
     marketingAgency: { type: String, trim: true, default: '' },
     currentDisposition: { type: mongoose.Schema.Types.ObjectId, ref: 'Disposition', index: true },
@@ -338,6 +363,13 @@ const leadSchema = new mongoose.Schema(
     fetchedAt: { type: Date },
     counselorAssigned: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
     counselorAssignedAt: { type: Date },
+    // Shared queue membership is independent of Agent ownership and claims.
+    counselorEligibleAt: { type: Date, default: null },
+    counselorClaimExpiresAt: { type: Date, default: null },
+    // Set when a queue lease became a durable assignment at the first Study Cycle.
+    ownershipPromotedAt: { type: Date, default: null },
+    ownershipPromotedByCycle: { type: mongoose.Schema.Types.ObjectId, default: null },
+    ownershipPromotedFromExpiry: { type: Date, default: null },
     lastCallAt: { type: Date },
     submittedAt: { type: Date },
     submittedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
@@ -377,6 +409,7 @@ const leadSchema = new mongoose.Schema(
     countryOfEducation: { type: String, trim: true, default: '' },
     workQualifications: { type: String, trim: true, default: '' },
     educationHistory: { type: [educationHistorySchema], default: [] },
+    academics:     { type: [academicRecordSchema], default: [] },
     testScores:    { type: testScoresSchema, default: () => ({}) },
     applications:  { type: [applicationSchema], default: [] },
     visaDetails:   { type: visaDetailSchema, default: () => ({}) },
@@ -396,8 +429,17 @@ const leadSchema = new mongoose.Schema(
 );
 
 leadSchema.index({ assignedTo: 1, status: 1 });
+leadSchema.index({ counselorEligibleAt: 1, _id: 1, counselorClaimExpiresAt: 1 });
+leadSchema.index({ studentUser: 1 }, { unique: true, partialFilterExpression: { studentUser: { $type: 'objectId' } } });
 leadSchema.index({ source: 1, createdAt: -1 });
 
+leadSchema.add({
+  pendingLifecycleEvent: { type: mongoose.Schema.Types.Mixed, select: false },
+  applicationMirrorVersion: { type: Number, default: 0, select: false },
+  // Permanent CAS fence for accepted disposition commands, not a timed lock.
+  dispositionOperation: { type: mongoose.Schema.Types.ObjectId, select: false },
+  dispositionLifecycleOperation: { type: mongoose.Schema.Types.ObjectId, select: false },
+});
 module.exports = mongoose.model('Lead', leadSchema);
 module.exports.LIFECYCLE_STAGES = LIFECYCLE_STAGES;
 module.exports.LIFECYCLE_TERMINAL_STAGES = LIFECYCLE_TERMINAL_STAGES;

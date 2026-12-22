@@ -1,3 +1,8 @@
+const {
+  stripPhone, normalizePhone, phoneVariants, findDuplicateLead,
+  matchDuplicateIn, createLeadFromWhatsappForm,
+} = require('../services/leadIntake.service');
+const counselorAccess = require('../services/counselorAccess.service');
 const mongoose = require('mongoose');
 const Lead = require('../models/Lead');
 const LeadSource = require('../models/LeadSource');
@@ -18,6 +23,20 @@ const { activeLeadsFilter } = require('../services/leadDrop.service');
 const lifecycle = require('../services/lifecycle.service');
 const reportExport = require('../services/reportExport.service');
 const { logEvent } = require('../services/systemLog.service');
+const { notifyLeadAssigned } = require('../services/notification.service');
+
+// Tell the agent and the supervisors that leads were assigned. Never throws.
+const announceAssignment = async (req, agentId, leads, agentDoc = null) => {
+  try {
+    const agent = agentDoc || await User.findById(agentId).select('firstName lastName').lean();
+    const nameOf = (u) => [u?.firstName, u?.lastName].filter(Boolean).join(' ');
+    await notifyLeadAssigned({
+      agentId, agentName: nameOf(agent), actorId: req.user?._id, actorName: nameOf(req.user), leads,
+    });
+  } catch (err) {
+    console.error('[announceAssignment] failed:', err && err.message);
+  }
+};
 
 // Actor display name for the audit trail — prefers a person's name over the
 // email so supervisor reports read naturally ("Kiran Rao" not an address).
@@ -51,15 +70,8 @@ const canManageLead = (lead, req) => {
       (lead.fetchedBy && String(lead.fetchedBy) === me)
     );
   }
-  if (role === 'COUNSELOR') {
-    return (
-      COUNSELOR_TAG_STATUSES.includes(String(lead.status || '')) ||
-      Boolean(
-        (lead.assignedTo && String(lead.assignedTo) === me) ||
-        (lead.counselorAssigned && String(lead.counselorAssigned) === me)
-      )
-    );
-  }
+  if (role === 'COUNSELOR') return counselorAccess.owns(lead, req.user._id) && !counselorAccess.closed(lead);
+
   return false;
 };
 
@@ -96,11 +108,19 @@ const buildOrderedRefs = (items, field) =>
     .map((it, i) => ({ order: i + 1, [field]: new mongoose.Types.ObjectId(it[field]) }));
 
 const updateProfile = asyncHandler(async (req, res) => {
+  if (req.body.counselorAssigned !== undefined) {
+    if (Object.keys(req.body).some(key => key !== 'counselorAssigned')) throw new ApiError(400, 'Submit handoff separately from profile edits');
+    const lead = await require('../services/counselorHandoff.service').handoff(req.params.id, req.body.counselorAssigned, req);
+    return success(res, { lead }, 'Student handed off to counselor');
+  }
+  if (counselorAccess.roleCode(req) === 'counselor' && (req.body.assignedAgent !== undefined || req.body.assignedTo !== undefined || req.body.status !== undefined)) {
+    throw new ApiError(403, 'Counselors cannot change the Agent owner');
+  }
   const lead = await Lead.findById(req.params.id);
   if (!lead) throw new ApiError(404, 'Lead not found');
 
   const isSupervisor = String(req.role.name).toUpperCase() === 'SUPERVISOR';
-  const isAssigned = lead.assignedTo && String(lead.assignedTo) === String(req.user._id);
+  const isAssigned = counselorAccess.roleCode(req) === 'counselor' ? (req.counselorProcessing ? counselorAccess.processingOwns : counselorAccess.owns)(lead, req.user._id) : lead.assignedTo && String(lead.assignedTo) === String(req.user._id);
   if (!isSupervisor && !isAssigned) {
     throw new ApiError(403, 'Forbidden: you are not assigned to this lead');
   }
@@ -108,6 +128,10 @@ const updateProfile = asyncHandler(async (req, res) => {
   const body = req.body ?? {};
   const updates = {};
   const now = new Date();
+  if (counselorAccess.roleCode(req) === 'counselor') {
+    Object.assign(updates, require('../services/counselorStages.service').validatePatch(lead.toObject(), body));
+    await require('../services/counselorStages.service').validateRecords(lead.toObject(), body);
+  }
 
   for (const key of TEXT_FIELDS) {
     if (body[key] !== undefined) updates[key] = String(body[key] ?? '').trim();
@@ -202,7 +226,13 @@ const updateProfile = asyncHandler(async (req, res) => {
   // Display priority (Low / Medium / High / Urgent) → interestLevel.
   if (body.priority !== undefined) {
     const priority = String(body.priority || '').trim();
-    updates.interestLevel = DISPLAY_PRIORITIES.has(priority) ? priority : null;
+    // P1/P2/P3 codes (e.g. the agent workspace "Move to P1") are stored as-is: the hot-lead
+    // bucket reads interestLevel === 'P1' and the lists map it to Urgent/Medium/Low.
+    updates.interestLevel = DISPLAY_PRIORITIES.has(priority) || PRIORITY_FROM_P[priority] ? priority : null;
+    if (priority === 'P1' && lead.interestLevel !== 'P1') {
+      updates.p1MovedAt = now;
+      updates.p1MovedBy = req.user?._id;
+    }
   }
 
   // ── Embedded subdoc updates (counselor fields) ──────────────────
@@ -233,6 +263,15 @@ const updateProfile = asyncHandler(async (req, res) => {
       relation: String(c.relation ?? '').trim(),
       email: String(c.email ?? '').trim(),
     })) : [];
+  }
+
+  // Education records (optional, any subset of levels). Empty rows are dropped.
+  if (body.academics !== undefined) {
+    const ACADEMIC_KEYS = ['level', 'institution', 'board', 'stream', 'year', 'score', 'scoreType', 'country', 'city', 'language', 'startDate', 'endDate'];
+    updates.academics = (Array.isArray(body.academics) ? body.academics : [])
+      .slice(0, 12)
+      .map((a) => Object.fromEntries(ACADEMIC_KEYS.map((k) => [k, String(a?.[k] ?? '').trim().slice(0, 200)])))
+      .filter((a) => ACADEMIC_KEYS.some((k) => k !== 'scoreType' && k !== 'level' && a[k]));
   }
 
   if (body.educationHistory !== undefined) {
@@ -292,8 +331,15 @@ const updateProfile = asyncHandler(async (req, res) => {
     };
   }
 
+  if (counselorAccess.roleCode(req) === 'counselor') {
+    Object.assign(updates, require('../services/counselorStages.service').transitionPatch(lead.toObject(), updates, req.user._id));
+  }
   if (Object.keys(op).length) {
-    await Lead.updateOne({ _id: lead._id }, op);
+    const written = await Lead.updateOne({ _id: lead._id, ...(counselorAccess.roleCode(req) === 'counselor' ? {
+      counselorAssigned: req.user._id, counselorAssignedAt: lead.counselorAssignedAt || null, updatedAt: lead.updatedAt,
+      ...(!req.counselorProcessing && lead.counselorClaimExpiresAt ? { counselorClaimExpiresAt: { $gt: new Date() } } : {}),
+    } : {}) }, op);
+    if (counselorAccess.roleCode(req) === 'counselor' && !written.matchedCount) throw new ApiError(409, 'Student changed; reload before saving');
   }
 
   // ── Lifecycle transitions from real business actions in this save ──
@@ -310,7 +356,7 @@ const updateProfile = asyncHandler(async (req, res) => {
     'offer-received': 'OFFER_RECEIVED',
     'visa-process': 'VISA',
   };
-  if (updates.status && STATUS_TO_STAGE[updates.status]) {
+  if (counselorAccess.roleCode(req) !== 'counselor' && updates.status && STATUS_TO_STAGE[updates.status]) {
     const target = STATUS_TO_STAGE[updates.status];
     lifecycleLead = await lifecycle.applyTransition({
       leadId: lead._id,
@@ -324,7 +370,7 @@ const updateProfile = asyncHandler(async (req, res) => {
   }
 
   // 2. Application records updated → furthest real application state.
-  if (!lifecycleLead && Array.isArray(updates.applications)) {
+  if (counselorAccess.roleCode(req) !== 'counselor' && !lifecycleLead && Array.isArray(updates.applications)) {
     const target = lifecycle.stageFromApplications(updates.applications);
     if (target) {
       lifecycleLead = await lifecycle.applyTransition({
@@ -385,11 +431,17 @@ const updateProfile = asyncHandler(async (req, res) => {
     .populate('preferredUniversities.university', 'institutionName')
     .populate('source', 'name')
     .populate('assignedTo', 'firstName lastName email')
+    .populate('counselorAssigned', 'firstName lastName')
     .populate('currentDisposition', 'name label color')
     .lean();
 
   // Sync referral status when the lead's lifecycle stage changes
   if (updates.status) syncReferralStatus(lead._id, req.user).catch(() => {});
+
+  // A different agent now owns the lead: tell that agent and the supervisors.
+  if (updates.assignedTo && String(updates.assignedTo) !== String(lead.assignedTo || '')) {
+    await announceAssignment(req, updates.assignedTo, [{ _id: lead._id, referenceId: updated.referenceId, studentName: updated.studentName }]);
+  }
 
   // Audit trail — lead details edited/saved. Only field NAMES are recorded,
   // never the values (so contact data stays out of the logs).
@@ -412,30 +464,6 @@ const updateProfile = asyncHandler(async (req, res) => {
 
   return success(res, { lead: withLifecycle(lifecycleLead || updated) }, 'Lead updated successfully');
 });
-
-const stripPhone = (phone) => String(phone || '').replace(/[^\d]/g, '');
-
-// 10-digit core (India): strips a leading 91 country code or leading 0.
-const normalizePhone = (phone) => {
-  const digits = stripPhone(phone);
-  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
-  if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
-  return digits;
-};
-
-// Candidate formats to match against stored mobile numbers.
-const phoneVariants = (phone) => {
-  const digits = stripPhone(phone);
-  if (!digits) return [];
-  const variants = new Set([String(phone).trim(), digits, `+${digits}`]);
-  const core = normalizePhone(phone);
-  if (core.length === 10) {
-    variants.add(core);
-    variants.add(`+91${core}`);
-    variants.add(`+91 ${core.slice(0, 5)} ${core.slice(5)}`);
-  }
-  return [...variants].filter(Boolean);
-};
 
 const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
 
@@ -540,7 +568,10 @@ const checkMobileExists = asyncHandler(async (req, res) => {
   ]);
 
   const existing = await findDuplicateLead({ mobile, email });
-  const matchedBy = [phoneHit && 'phone', emailHit && 'email'].filter(Boolean);
+  // The exact-format lookups miss numbers stored with spaces/dashes, so also compare the match itself.
+  const phoneMatched = phoneHit || (existing && normalizePhone(mobile) && normalizePhone(existing.mobile) === normalizePhone(mobile));
+  const emailMatched = emailHit || (existing && email && existing.email === email);
+  const matchedBy = [phoneMatched && 'phone', emailMatched && 'email'].filter(Boolean);
 
   return success(res, {
     exists: !!existing,
@@ -607,6 +638,66 @@ const STATUS_REVERSE = {
 
 const PRIORITY_FROM_P = { P1: 'Urgent', P2: 'Medium', P3: 'Low' };
 const DISPLAY_PRIORITIES = new Set(['Low', 'Medium', 'High', 'Urgent']);
+
+// Lead Management pipeline tabs. Status tabs map to raw lead statuses (matches STATUS_DISPLAY:
+// Contacted = assigned + fetched; Submitted = Offer Received / Visa Process / Enrolled);
+// P1 / P2 tabs map to the effective display priority.
+const TAB_STATUSES = {
+  new: ['new'],
+  contacted: ['assigned', 'fetched'],
+  registration: ['documents-pending'],
+  submitted: ['offer-received', 'visa-process', 'submitted'],
+};
+const TAB_PRIORITIES = { p1: 'Urgent', p2: 'Medium' };
+
+// Pipeline stages that add `effectivePriority` to each lead: the latest call's disposition /
+// interest priority wins, then the priority stored on the lead itself.
+const effectivePriorityStages = () => [
+  {
+    $lookup: {
+      from: 'interactions',
+      let: { leadId: '$_id' },
+      pipeline: [
+        { $match: { $expr: { $eq: ['$lead', '$$leadId'] } } },
+        { $sort: { calledAt: -1 } },
+        { $limit: 1 },
+        { $project: { dispositionPriority: 1, interestLevel: 1 } },
+      ],
+      as: 'latestInteraction',
+    },
+  },
+  { $addFields: { latestInter: { $arrayElemAt: ['$latestInteraction', 0] } } },
+  {
+    $addFields: {
+      effectivePriority: {
+        $let: {
+          vars: {
+            fromInterDisp: '$latestInter.dispositionPriority',
+            fromInterInterest: '$latestInter.interestLevel',
+            fromLead: '$interestLevel',
+          },
+          in: {
+            $switch: {
+              branches: [
+                { case: { $eq: ['$$fromInterDisp', 'P1'] }, then: 'Urgent' },
+                { case: { $eq: ['$$fromInterDisp', 'P2'] }, then: 'Medium' },
+                { case: { $eq: ['$$fromInterDisp', 'P3'] }, then: 'Low' },
+                { case: { $eq: ['$$fromInterInterest', 'P1'] }, then: 'Urgent' },
+                { case: { $eq: ['$$fromInterInterest', 'P2'] }, then: 'Medium' },
+                { case: { $eq: ['$$fromInterInterest', 'P3'] }, then: 'Low' },
+                { case: { $eq: ['$$fromLead', 'P1'] }, then: 'Urgent' },
+                { case: { $eq: ['$$fromLead', 'P2'] }, then: 'Medium' },
+                { case: { $eq: ['$$fromLead', 'P3'] }, then: 'Low' },
+                { case: { $in: ['$$fromLead', ['Low', 'Medium', 'High', 'Urgent']] }, then: '$$fromLead' },
+              ],
+              default: 'Low',
+            },
+          },
+        },
+      },
+    },
+  },
+];
 
 // Shared helper: given a leads array, fetch interactions/callbacks/refs and
 // map them to the client shape used by Lead Management. Used by both the
@@ -802,16 +893,19 @@ const getTodayCallbackLeadIds = async () => {
 };
 
 const getLeads = asyncHandler(async (req, res) => {
-  const { page, limit: rawLimit, search, sort: sortField, sortDir, stage, rawStatus, priority, specialFilter, assignedTo, counselorAssigned } = req.query;
+  const { page, limit: rawLimit, search, sort: sortField, sortDir, stage, rawStatus, priority, specialFilter, assignedTo, counselorAssigned, tab, withTabCounts } = req.query;
 
   // Kick the idempotent lifecycle backfill once per server boot so legacy
   // rows become filterable/reportable without a manual migration.
-  lifecycle.ensureStagesBackfilled();
+  if (counselorAccess.roleCode(req) !== 'counselor') lifecycle.ensureStagesBackfilled();
 
   // Restrict to a specific owner's leads. `assignedTo` targets calling agents
   // (leads owned by that agent), `counselorAssigned` targets counselors. Only
   // valid ObjectIds are honoured so malformed query strings are simply ignored.
+  const counselorIds = counselorAccess.roleCode(req) === 'counselor' ? await counselorAccess.ids(req.user._id) : null;
+  const scopedFilter = filter => counselorIds ? { $and: [filter, { _id: { $in: counselorIds } }] } : filter;
   const filterByOwner = (filter) => {
+    if (counselorIds) (filter.$and ||= []).push({ _id: { $in: counselorIds } });
     if (assignedTo && mongoose.isValidObjectId(String(assignedTo))) {
       filter.assignedTo = String(assignedTo);
     }
@@ -868,7 +962,7 @@ const getLeads = asyncHandler(async (req, res) => {
         ...activeLeadsFilter(),
       });
     }
-    const leads = await Lead.find(filter).sort({ createdAt: -1 }).lean();
+    const leads = await Lead.find(scopedFilter(filter)).sort({ createdAt: -1 }).lean();
     const mapped = await mapLeads(leads);
     return success(res, { leads: mapped }, 'Leads fetched successfully');
   }
@@ -888,6 +982,18 @@ const getLeads = asyncHandler(async (req, res) => {
       { mobile: re },
       { referenceId: re },
     ];
+    // Numbers are stored as typed ("98765 43210", "+91 98765-43210"), so a digits-only search
+    // also matches them digit by digit, ignoring spaces, dashes and brackets.
+    // Only for phone-looking searches, so a reference id such as "GR-000001" never matches phone numbers.
+    const trimmedSearch = String(search).trim();
+    if (/^[+\d\s().-]+$/.test(trimmedSearch)) {
+      const digits = trimmedSearch.replace(/\D/g, '');
+      const patterns = new Set([digits]);
+      if (/^\+\s*91/.test(trimmedSearch)) patterns.add(digits.slice(2));
+      for (const pattern of patterns) {
+        if (pattern.length >= 4) filter.$or.push({ mobile: new RegExp(pattern.split('').join('[^\\d]*')) });
+      }
+    }
   }
   if (stage && lifecycle.LIFECYCLE_ALL_STAGES.includes(String(stage))) {
     filter.lifecycleStage = String(stage);
@@ -943,82 +1049,76 @@ const getLeads = asyncHandler(async (req, res) => {
     Object.assign(filter, { status: 'new', ...activeLeadsFilter() });
   }
 
+  // Pipeline tab (New / Contacted / P1 / P2 / Registration / Submitted). Status tabs narrow the
+  // raw status; P1 / P2 narrow the effective priority (an explicit Priority filter that
+  // disagrees with the tab leaves nothing to show).
+  const tabKey = String(tab || '').trim();
+  const tabStatuses = TAB_STATUSES[tabKey];
+  const tabPriority = TAB_PRIORITIES[tabKey];
+
+  // Tab counts: same filters as the list except the tab itself, so every tab shows the real total
+  // for the current search / agent / priority selection, not just what is on this page.
+  let tabCounts = null;
+  const pVal = priority ? String(priority).trim() : '';
+  const priorityValue = pVal && pVal !== 'all' ? (PRIORITY_FROM_P[pVal] || pVal) : null;
+  if (withTabCounts) {
+    const [row] = await Lead.aggregate([
+      { $match: priorityValue ? { ...filter, status: { $ne: 'lost' } } : filter },
+      ...effectivePriorityStages(),
+      ...(priorityValue ? [{ $match: { effectivePriority: priorityValue } }] : []),
+      { $group: {
+        _id: null,
+        all: { $sum: 1 },
+        new: { $sum: { $cond: [{ $in: ['$status', TAB_STATUSES.new] }, 1, 0] } },
+        contacted: { $sum: { $cond: [{ $in: ['$status', TAB_STATUSES.contacted] }, 1, 0] } },
+        p1: { $sum: { $cond: [{ $and: [{ $eq: ['$effectivePriority', 'Urgent'] }, { $ne: ['$status', 'lost'] }] }, 1, 0] } },
+        p2: { $sum: { $cond: [{ $and: [{ $eq: ['$effectivePriority', 'Medium'] }, { $ne: ['$status', 'lost'] }] }, 1, 0] } },
+        registration: { $sum: { $cond: [{ $in: ['$status', TAB_STATUSES.registration] }, 1, 0] } },
+        submitted: { $sum: { $cond: [{ $in: ['$status', TAB_STATUSES.submitted] }, 1, 0] } },
+      } },
+    ]);
+    tabCounts = { all: row?.all || 0, new: row?.new || 0, contacted: row?.contacted || 0, p1: row?.p1 || 0, p2: row?.p2 || 0, registration: row?.registration || 0, submitted: row?.submitted || 0 };
+  }
+
+  if (tabStatuses) (filter.$and ||= []).push({ status: { $in: tabStatuses } });
+  const wantedPriority = tabPriority || priorityValue;
+  const priorityConflict = !!(tabPriority && priorityValue && tabPriority !== priorityValue);
+
   // Priority filter requires a lookup on interactions to compute effective
   // priority (latest dispositionPriority / interestLevel → lead interestLevel).
-  // Reuses the same derivation logic as the supervisor dashboard summary.
-  if (priority) {
-    const pVal = String(priority).trim();
-    if (pVal && pVal !== 'all') {
-      // Build a pipeline that computes effectivePriority per lead, then
-      // filter and paginate in one pass.
-      const PRIORITY_MAP = { P1: 'Urgent', P2: 'Medium', P3: 'Low' };
-      const displayPriority = PRIORITY_MAP[pVal] || pVal; // 'P1' → 'Urgent', 'Urgent' stays
-
-      const pipeline = [
-        { $match: { ...filter, status: { $ne: 'lost' } } },
-        {
-          $lookup: {
-            from: 'interactions',
-            let: { leadId: '$_id' },
-            pipeline: [
-              { $match: { $expr: { $eq: ['$lead', '$$leadId'] } } },
-              { $sort: { calledAt: -1 } },
-              { $limit: 1 },
-              { $project: { dispositionPriority: 1, interestLevel: 1 } },
-            ],
-            as: 'latestInteraction',
-          },
-        },
-        { $addFields: { latestInter: { $arrayElemAt: ['$latestInteraction', 0] } } },
-        {
-          $addFields: {
-            effectivePriority: {
-              $let: {
-                vars: {
-                  fromInterDisp: '$latestInter.dispositionPriority',
-                  fromInterInterest: '$latestInter.interestLevel',
-                  fromLead: '$interestLevel',
-                },
-                in: {
-                  $switch: {
-                    branches: [
-                      { case: { $in: ['$$fromInterDisp', ['P1']] }, then: 'Urgent' },
-                      { case: { $in: ['$$fromInterDisp', ['P2']] }, then: 'Medium' },
-                      { case: { $in: ['$$fromInterDisp', ['P3']] }, then: 'Low' },
-                      { case: { $in: ['$$fromInterInterest', ['P1']] }, then: 'Urgent' },
-                      { case: { $in: ['$$fromInterInterest', ['P2']] }, then: 'Medium' },
-                      { case: { $in: ['$$fromInterInterest', ['P3']] }, then: 'Low' },
-                      { case: { $in: ['$$fromLead', ['Low', 'Medium', 'High', 'Urgent']] }, then: '$$fromLead' },
-                    ],
-                    default: 'Low',
-                  },
-                },
-              },
-            },
-          },
-        },
-        { $match: { effectivePriority: displayPriority } },
-        { $sort: { createdAt: -1 } },
-        { $facet: {
-          count: [{ $count: 'total' }],
-          page: [
-            { $skip: skip },
-            { $limit: limitNum },
-            { $project: { latestInteraction: 0, latestInter: 0, effectivePriority: 0 } },
-          ],
-        }},
-      ];
-
-      const [result] = await Lead.aggregate(pipeline);
-      const total = result?.count?.[0]?.total || 0;
-      const leads = result?.page || [];
-      const mapped = await mapLeads(leads);
-
+  if (wantedPriority) {
+    if (priorityConflict) {
       return success(res, {
-        leads: mapped,
-        pagination: { page: pageNum, limit: limitNum, total, totalPages: Math.ceil(total / limitNum) },
+        leads: [],
+        pagination: { page: pageNum, limit: limitNum, total: 0, totalPages: 0 },
+        ...(tabCounts ? { tabCounts } : {}),
       }, 'Leads fetched successfully');
     }
+    const pipeline = [
+      { $match: { ...filter, status: { $ne: 'lost' } } },
+      ...effectivePriorityStages(),
+      { $match: { effectivePriority: wantedPriority } },
+      { $sort: { createdAt: -1 } },
+      { $facet: {
+        count: [{ $count: 'total' }],
+        page: [
+          { $skip: skip },
+          { $limit: limitNum },
+          { $project: { latestInteraction: 0, latestInter: 0, effectivePriority: 0 } },
+        ],
+      }},
+    ];
+
+    const [result] = await Lead.aggregate(pipeline);
+    const total = result?.count?.[0]?.total || 0;
+    const leads = result?.page || [];
+    const mapped = await mapLeads(leads);
+
+    return success(res, {
+      leads: mapped,
+      pagination: { page: pageNum, limit: limitNum, total, totalPages: Math.ceil(total / limitNum) },
+      ...(tabCounts ? { tabCounts } : {}),
+    }, 'Leads fetched successfully');
   }
 
   // ── Standard path (no priority aggregation needed) ──────────────────
@@ -1026,8 +1126,8 @@ const getLeads = asyncHandler(async (req, res) => {
   const sField = sortField || 'createdAt';
   sort[sField] = sortDir === 'asc' ? 1 : -1;
 
-  const total = await Lead.countDocuments(filter);
-  const leads = await Lead.find(filter).sort(sort).skip(skip).limit(limitNum).lean();
+  const total = await Lead.countDocuments(scopedFilter(filter));
+  const leads = await Lead.find(scopedFilter(filter)).sort(sort).skip(skip).limit(limitNum).lean();
   const mapped = await mapLeads(leads);
 
   return success(res, {
@@ -1038,6 +1138,7 @@ const getLeads = asyncHandler(async (req, res) => {
       total,
       totalPages: Math.ceil(total / limitNum),
     },
+    ...(tabCounts ? { tabCounts } : {}),
   }, 'Leads fetched successfully');
 });
 
@@ -1120,7 +1221,7 @@ const mapSingleLead = (l) => {
     rawStatus:         l.status,
     lifecycleStage:    l.lifecycleStage || 'NEW_LEAD',
     lifecycle:         lifecycle.inlineLifecycle(l),
-    priority:          DISPLAY_PRIORITIES.has(l.interestLevel) ? l.interestLevel : 'Low',
+    priority:          DISPLAY_PRIORITIES.has(l.interestLevel) ? l.interestLevel : (PRIORITY_FROM_P[l.interestLevel] || 'Low'),
     createdDate:       l.createdAt,
     lastFollowUp:      l.lastCallAt || null,
     nextFollowUp:      null,
@@ -1220,6 +1321,8 @@ const createLead = asyncHandler(async (req, res) => {
     assignedAt:  agent ? new Date() : undefined,
     createdBy:   req.user?._id,
   });
+
+  if (agent) await announceAssignment(req, agent._id, [lead], agent);
 
   const mapped = await Lead.findById(lead._id)
     .populate('countryPreferred', 'name code')
@@ -1715,6 +1818,27 @@ const importLeads = asyncHandler(async (req, res) => {
     }
   }
 
+  // One summary per agent for the leads this import gave them (new rows, and existing rows that moved to them).
+  try {
+    const byAgent = new Map();
+    const add = (agentId, lead) => {
+      const key = String(agentId);
+      if (!byAgent.has(key)) byAgent.set(key, []);
+      byAgent.get(key).push(lead);
+    };
+    const failedMobiles = new Set(failed.map((f) => f.mobile));
+    for (const d of newDocs) if (d.assignedTo && !failedMobiles.has(d.mobile)) add(d.assignedTo, { referenceId: d.referenceId, studentName: d.studentName });
+    for (const rec of updateWanted) {
+      const ref = refByRow.get(rec.row);
+      if (rec.m.assignedAgent && ref?.agent && String(rec.existing.assignedTo || '') !== String(ref.agent._id) && !failedMobiles.has(rec.m.mobile)) {
+        add(ref.agent._id, { _id: rec.existing._id, referenceId: rec.existing.referenceId, studentName: rec.existing.studentName });
+      }
+    }
+    for (const [agentId, leads] of byAgent) await announceAssignment(req, agentId, leads);
+  } catch (err) {
+    console.error('[lead import] could not send the assignment notifications:', err && err.message);
+  }
+
   const skipped = classed.filter((r) => r.status !== 'valid' && r.status !== 'update').length;
 
   const jobId = failed.length ? storeErrorReport(failed) : null;
@@ -1829,13 +1953,18 @@ const downloadErrorReport = asyncHandler(async (req, res) => {
 const COUNSELOR_STATUS_FIELDS = ['registrationStatus', 'documentStatus', 'applicationStatus', 'visaStatus'];
 
 const updateCounselorStatus = asyncHandler(async (req, res) => {
+  if (counselorAccess.roleCode(req) === 'counselor') {
+    const updated = await require('../services/counselor.ops.service').saveStageFields(req.params.id, req.body, req.user._id);
+    return success(res, { lead: withLifecycle(updated) }, 'Counselor status updated');
+  }
+
   const lead = await Lead.findById(req.params.id);
   if (!lead) throw new ApiError(404, 'Lead not found');
 
   const upperRole = String(req.role.name).toUpperCase();
   const isSupervisor = upperRole === 'SUPERVISOR';
   const isCounselor  = upperRole === 'COUNSELOR';
-  const isAssigned   = lead.assignedTo && String(lead.assignedTo) === String(req.user._id);
+  const isAssigned   = counselorAccess.roleCode(req) === 'counselor' ? counselorAccess.owns(lead, req.user._id) : lead.assignedTo && String(lead.assignedTo) === String(req.user._id);
   if (!isSupervisor && !(isCounselor && isAssigned)) {
     throw new ApiError(403, 'Forbidden: you are not assigned to this lead');
   }
@@ -1867,7 +1996,12 @@ const updateCounselorStatus = asyncHandler(async (req, res) => {
   let lifecycleLead = null;
   const manualOnlyStages = ['NOT_INTERESTED', 'LOST', 'REJECTED'];
   if (!manualOnlyStages.includes(previousStage)) {
-    const target = lifecycle.stageFromCounselorFields(nextValues);
+    const target = counselorAccess.roleCode(req) === 'counselor' ?
+      (nextValues.visaStatus && nextValues.visaStatus !== 'not-started' ? 'VISA' :
+        ['offer-received', 'accepted'].includes(nextValues.applicationStatus) ? 'OFFER_RECEIVED' :
+        ['submitted', 'under-review'].includes(nextValues.applicationStatus) ? 'SUBMITTED' :
+        nextValues.applicationStatus === 'draft' || nextValues.documentStatus && nextValues.documentStatus !== 'pending' ? 'APPLICATION' : null) :
+      lifecycle.stageFromCounselorFields(nextValues);
     if (target) {
       lifecycleLead = await lifecycle.applyTransition({
         leadId: lead._id,
@@ -1889,6 +2023,7 @@ const updateCounselorStatus = asyncHandler(async (req, res) => {
     .populate('preferredUniversities.university', 'institutionName')
     .populate('source', 'name')
     .populate('assignedTo', 'firstName lastName email')
+    .populate('counselorAssigned', 'firstName lastName')
     .populate('currentDisposition', 'name label color')
     .lean();
 
@@ -1905,7 +2040,7 @@ const addCounselorNote = asyncHandler(async (req, res) => {
   const upperRole = String(req.role.name).toUpperCase();
   const isSupervisor = upperRole === 'SUPERVISOR';
   const isCounselor  = upperRole === 'COUNSELOR';
-  const isAssigned   = lead.assignedTo && String(lead.assignedTo) === String(req.user._id);
+  const isAssigned   = counselorAccess.roleCode(req) === 'counselor' ? counselorAccess.owns(lead, req.user._id) : lead.assignedTo && String(lead.assignedTo) === String(req.user._id);
   if (!isSupervisor && !(isCounselor && isAssigned)) {
     throw new ApiError(403, 'Forbidden: you are not assigned to this lead');
   }
@@ -2153,13 +2288,14 @@ const removeLeadTag = asyncHandler(async (req, res) => {
 });
 
 const getLeadById = asyncHandler(async (req, res) => {
-  lifecycle.ensureStagesBackfilled();
+  if (counselorAccess.roleCode(req) !== 'counselor') lifecycle.ensureStagesBackfilled();
   const lead = await Lead.findById(req.params.id)
     .populate('countryPreferred', 'name code')
     .populate('preferredCountries.country', 'name code')
     .populate('preferredUniversities.university', 'institutionName')
     .populate('source', 'name')
     .populate('assignedTo', 'firstName lastName email')
+    .populate('counselorAssigned', 'firstName lastName')
     .populate('currentDisposition', 'name label color')
     .populate('dispositionHistory.changedBy', 'firstName lastName')
     .populate('tags.createdBy', 'firstName lastName')
@@ -2172,7 +2308,7 @@ const getLeadById = asyncHandler(async (req, res) => {
   if (!lead.lifecycleStage) {
     const derived = lifecycle.deriveStage(lead);
     lead.lifecycleStage = derived;
-    Lead.updateOne({ _id: lead._id }, { $set: { lifecycleStage: derived } })
+    if (counselorAccess.roleCode(req) !== 'counselor') Lead.updateOne({ _id: lead._id }, { $set: { lifecycleStage: derived } })
       .catch(() => {});
   }
 
@@ -2192,6 +2328,13 @@ const getLeadById = asyncHandler(async (req, res) => {
     requestId: String(req._tasaRequestId || ''),
   });
 
+  if (counselorAccess.roleCode(req) === 'counselor') {
+    const [snapshot] = await counselorAccess.snapshot({ _id: lead._id });
+    lead.counselingStatus = snapshot.counselingStatus || 'not-started';
+    lead.counselorQueue = counselorAccess.queueInfo(snapshot, req.user._id);
+    lead.processingAccess = counselorAccess.processingInfo(snapshot, req.user._id);
+    lead.processingStages = await require('../services/counselorStages.service').progress(lead);
+  }
   return success(res, { lead: withLifecycle(lead) }, 'Lead fetched');
 });
 
@@ -2205,17 +2348,18 @@ const getLeadById = asyncHandler(async (req, res) => {
    endpoints so tables never wait on it.
    ========================================================================== */
 const getLeadLifecycle = asyncHandler(async (req, res) => {
-  lifecycle.ensureStagesBackfilled();
+  if (counselorAccess.roleCode(req) !== 'counselor') lifecycle.ensureStagesBackfilled();
 
   const lead = await Lead.findById(req.params.id)
     .populate('assignedTo', 'firstName lastName email')
+    .populate('counselorAssigned', 'firstName lastName')
     .lean();
   if (!lead) throw new ApiError(404, 'Lead not found');
 
   if (!lead.lifecycleStage) {
     const derived = lifecycle.deriveStage(lead);
     lead.lifecycleStage = derived;
-    Lead.updateOne({ _id: lead._id }, { $set: { lifecycleStage: derived } }).catch(() => {});
+    if (counselorAccess.roleCode(req) !== 'counselor') Lead.updateOne({ _id: lead._id }, { $set: { lifecycleStage: derived } }).catch(() => {});
   }
 
   const [ownerName, events] = await Promise.all([
@@ -2242,7 +2386,7 @@ const updateLeadLifecycle = asyncHandler(async (req, res) => {
   const upperRole = String(req.role.name).toUpperCase();
   const isSupervisor = upperRole === 'SUPERVISOR';
   const isCounselor = upperRole === 'COUNSELOR';
-  const isAssigned = lead.assignedTo && String(lead.assignedTo) === String(req.user._id);
+  const isAssigned = counselorAccess.roleCode(req) === 'counselor' ? counselorAccess.owns(lead, req.user._id) : lead.assignedTo && String(lead.assignedTo) === String(req.user._id);
   if (!isSupervisor && !(isCounselor && isAssigned)) {
     throw new ApiError(403, 'Forbidden: you are not assigned to this lead');
   }
@@ -2299,7 +2443,7 @@ const updateLeadLifecycle = asyncHandler(async (req, res) => {
 // Used by ReferralManagement student picker — avoids fetching full
 // leads with all subdocuments.
 const getLeadOptions = asyncHandler(async (req, res) => {
-  const leads = await Lead.find({}, { _id: 1, studentName: 1, referenceId: 1 })
+  const leads = await Lead.find(counselorAccess.roleCode(req) === 'counselor' ? { _id: { $in: await counselorAccess.ids(req.user._id, { history: req.query.scope === 'history' }) } } : {}, { _id: 1, studentName: 1, referenceId: 1 })
     .sort({ studentName: 1 })
     .lean();
   return success(res, leads, 'Lead options fetched');
@@ -2321,6 +2465,9 @@ const exportReports = asyncHandler(async (req, res) => {
     return success(res, { exported: false, rowCount: 0 }, 'No leads selected for export');
   }
 
+  if (counselorAccess.roleCode(req) === 'counselor') {
+    for (const id of leadIds) await counselorAccess.assertForReq(req, id, { active: false });
+  }
   const leads = await Lead.find({ _id: { $in: leadIds } }).sort({ createdAt: -1 }).lean();
   const rows = await mapLeads(leads);
 
@@ -2387,6 +2534,9 @@ module.exports = {
   updateProfile,
   createLead,
   createWhatsappLead,
+  createLeadFromWhatsappForm,
+  findDuplicateLead,
+  matchDuplicateIn,
   checkMobileExists,
   importLeads,
   downloadImportTemplate,

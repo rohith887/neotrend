@@ -62,10 +62,9 @@ import {
   StatusChip,
 } from '../ui/mui/index.js';
 
-/* ── Pipeline constants ─────────────────────────────────────────── */
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
 
-const LEAD_MARKETING_AGENCIES = ['ATIL', 'AVISKAR'];
+const LEAD_MARKETING_AGENCIES = [  'ATIL', 'AVISKAR','BOOPIN',];
 
 const LEAD_SOURCES = [
   'Website', 'Landing Page', 'LinkedIn', 'Instagram', 'Meta Lead Generation',
@@ -82,7 +81,7 @@ const LEAD_UNIVERSITIES = [
   'Monash University', 'Technical University of Munich', 'Trinity College Dublin', 'University of Auckland',
   'University of Wollongong in Dubai', 'National University of Singapore',
 ];
-const LEAD_INTAKES = ['Fall 2026', 'Spring 2027', 'Summer 2027', 'Winter 2027'];
+const LEAD_INTAKES = ['Fall 2027', 'Spring 2027', 'Summer 2027', 'Winter 2027'];
 const LEAD_EDUCATION = ["Bachelor's Degree", "Master's Degree", 'Diploma', '12th / HSC', 'Other'];
 const CALL_OUTCOMES = ['RNR', 'Callback', 'Interested', 'P1 - Hot Lead', 'P2 - Warm Lead', 'P3 - Cold Lead', 'Not Interested'];
 
@@ -109,14 +108,12 @@ const PIPELINE_TABS = [
   { key: 'submitted',    label: 'Submitted' },
 ];
 
-/* Map pipeline tab → server filter params.
-   NOTE: Working views are grouped semantically (e.g. "Contacted" = raw
-   'assigned' + 'fetched'; "Submitted" = multiple terminal display stages),
-   which cannot be expressed as a single server rawStatus value. So views are
-   filtered CLIENT-SIDE (see PIPELINE_MATCH) against the already-fetched lead
-   rows. Keep both the table and the per-tab counts on the exact same
-   PIPELINE_MATCH so they can never disagree. */
 const TAB_SERVER_PARAMS = {};
+
+const SPECIAL_FILTER_NOTE = {
+  stalled: 'stalled leads (no contact in 14+ days)',
+  unassigned: 'unassigned leads',
+};
 
 /* Client-side matching for pipeline tabs (used for BOTH table + counts) */
 const PIPELINE_MATCH = {
@@ -399,7 +396,7 @@ export default function LeadManagement({ routePayload }) {
   const [counselors, setCounselors] = useState([]);
 
   /* ── View state (pipeline tab) ─────────────────────────────── */
-  const [activeView, setActiveView] = useState('all');
+  const [activeView, setActiveView] = useState(() => (PIPELINE_TABS.some((t) => t.key === routePayload?.initialFilters?.view) ? routePayload.initialFilters.view : 'all'));
 
   /* ── Toolbar filter state (compact: agent + priority only) ── */
   const [filters, setFilters] = useState(() => ({
@@ -451,10 +448,14 @@ export default function LeadManagement({ routePayload }) {
 
   /* ── Map active view → server params ───────────────────────── */
   const viewServerParams = useMemo(() => TAB_SERVER_PARAMS[activeView] || {}, [activeView]);
+  /* Agent filter is by name in the UI; the server filters by id. */
+  const selectedAgentId = useMemo(
+    () => (filters.assignedAgent === 'all' ? '' : users.find((u) => u.name === filters.assignedAgent)?.id || ''),
+    [filters.assignedAgent, users],
+  );
 
   useEffect(() => { const t = setTimeout(() => setServerSearch(searchInput), 300); return () => clearTimeout(t); }, [searchInput]);
   useEffect(() => { setServerPage(0); }, [serverSearch, activeView, filters.assignedAgent, filters.counselor, filters.priority, secondaryFilters.rawStatus, secondaryFilters.specialFilter]);
-
   /* ── Fetch ──────────────────────────────────────────────────────────
      rawStatus / specialFilter / priority are real server-side filters the
      backend already implements (lead.controller.js getLeads) — they must be
@@ -467,20 +468,38 @@ export default function LeadManagement({ routePayload }) {
       limit: serverPageSize,
       ...(serverSearch                              ? { search: serverSearch }                       : {}),
       ...(viewServerParams.stage                     ? { stage: viewServerParams.stage }               : {}),
+      // Pipeline tab + per-tab totals are computed server-side so they cover every lead, not just this page.
+      ...(activeView !== 'all'                       ? { tab: activeView }                              : {}),
+      ...(selectedAgentId                            ? { assignedTo: selectedAgentId }                  : {}),
       ...(secondaryFilters.rawStatus !== 'all'       ? { rawStatus: secondaryFilters.rawStatus }        : {}),
       ...(filters.priority !== 'all'                 ? { priority: filters.priority }                   : {}),
       ...(filters.counselor !== 'all'                ? { counselorAssigned: filters.counselor }         : {}),
       ...(secondaryFilters.specialFilter             ? { specialFilter: secondaryFilters.specialFilter } : {}),
       sort: 'createdAt', sortDir: 'desc',
     });
-  }, [serverPage, serverPageSize, serverSearch, viewServerParams, secondaryFilters.rawStatus, secondaryFilters.specialFilter, filters.priority, filters.counselor]);
+  }, [serverPage, serverPageSize, serverSearch, viewServerParams, activeView, selectedAgentId, secondaryFilters.rawStatus, secondaryFilters.specialFilter, filters.priority, filters.counselor]);
 
   const leadsKey = useMemo(
-    () => `leads-mgmt-v${activeView}-p${serverPage}-l${serverPageSize}-s${serverSearch}-a${filters.assignedAgent}-c${filters.counselor}-pri${filters.priority}-raw${secondaryFilters.rawStatus}-sf${secondaryFilters.specialFilter}`,
-    [activeView, serverPage, serverPageSize, serverSearch, filters.assignedAgent, filters.counselor, filters.priority, secondaryFilters.rawStatus, secondaryFilters.specialFilter]
+    () => `leads-mgmt-v${activeView}-p${serverPage}-l${serverPageSize}-s${serverSearch}-a${filters.assignedAgent}-aid${selectedAgentId}-c${filters.counselor}-pri${filters.priority}-raw${secondaryFilters.rawStatus}-sf${secondaryFilters.specialFilter}`,
+    [activeView, serverPage, serverPageSize, serverSearch, filters.assignedAgent, selectedAgentId, filters.counselor, filters.priority, secondaryFilters.rawStatus, secondaryFilters.specialFilter]
   );
 
   const { data: leadsResult, error, loading, refetch } = useCachedFetch(leadsKey, fetchLeadsData, { staleTime: 10_000 });
+
+  /* Tab totals ignore the KPI shortcut filters (stalled / unassigned / lifecycle) and the active tab, so a
+     tab always shows its real total; search, agent, counselor and priority still narrow them. */
+  const countsKey = useMemo(
+    () => `leads-mgmt-tabs-s${serverSearch}-aid${selectedAgentId}-c${filters.counselor}-pri${filters.priority}`,
+    [serverSearch, selectedAgentId, filters.counselor, filters.priority],
+  );
+  const fetchTabCounts = useCallback(() => fetchLeadsPaginated({
+    page: 1, limit: 1, withTabCounts: 1,
+    ...(serverSearch ? { search: serverSearch } : {}),
+    ...(filters.priority !== 'all' ? { priority: filters.priority } : {}),
+    ...(filters.counselor !== 'all' ? { counselorAssigned: filters.counselor } : {}),
+    ...(selectedAgentId ? { assignedTo: selectedAgentId } : {}),
+  }), [serverSearch, filters.priority, filters.counselor, selectedAgentId]);
+  const { data: countsResult, refetch: refetchCounts } = useCachedFetch(countsKey, fetchTabCounts, { staleTime: 10_000 });
 
   const rowsList   = leadsResult?.leads      ?? [];
   const pagination = leadsResult?.pagination ?? null;
@@ -501,16 +520,12 @@ export default function LeadManagement({ routePayload }) {
   /* ── Client-side filtering (toolbar + secondary) ───────────── */
   const filterOptions = useMemo(() => {
     const all = (key) => [...new Set(rowsList.map((r) => r[key]).filter((v) => v && v !== '—'))];
-    return { status: all('status'), priority: all('priority'), assignedAgent: all('assignedAgent'), country: all('countryInterested'), intake: all('intake'), leadSource: all('leadSource') };
-  }, [rowsList]);
+    return { status: all('status'), priority: all('priority'), assignedAgent: [...new Set([...users.map((u) => u.name), ...all('assignedAgent')])].sort(), country: all('countryInterested'), intake: all('intake'), leadSource: all('leadSource') };
+  }, [rowsList, users]);
 
   const visible = useMemo(() => {
     let list = rowsList;
-    /* Pipeline view match (for tabs without server-side mapping) */
-    /* Pipeline view match (client-side, same logic as counts) */
-    if (activeView !== 'all' && PIPELINE_MATCH[activeView]) {
-      list = list.filter(PIPELINE_MATCH[activeView]);
-    }
+    /* The pipeline tab is applied by the server (see `tab` in the fetch). */
     /* Toolbar filters */
     if (filters.assignedAgent !== 'all') list = list.filter((l) => l.assignedAgent === filters.assignedAgent);
     if (filters.priority      !== 'all') list = list.filter((l) => l.priority      === filters.priority);
@@ -533,6 +548,8 @@ export default function LeadManagement({ routePayload }) {
   /* Counts per view, computed with the EXACT same PIPELINE_MATCH the table
      uses, so the tab numbers and the filtered rows can never disagree. */
   const tabCounts = useMemo(() => {
+    if (countsResult?.tabCounts) return countsResult.tabCounts;
+    // Fallback (older server): count what is on the page.
     const base = { all: 0, new: 0, contacted: 0, p1: 0, p2: 0, registration: 0, submitted: 0 };
     rowsList.forEach((l) => {
       base.all++;
@@ -541,12 +558,12 @@ export default function LeadManagement({ routePayload }) {
       });
     });
     return base;
-  }, [rowsList]);
+  }, [rowsList, countsResult]);
 
   /* Map counts → the per-tab display count (total uses server pagination total
      when available so it reflects the full result set). */
   const tabDisplayCounts = useMemo(() => ({
-    all:          pagination?.total ?? tabCounts.all,
+    all:          tabCounts.all,
     new:          tabCounts.new,
     contacted:    tabCounts.contacted,
     p1:           tabCounts.p1,
@@ -556,7 +573,7 @@ export default function LeadManagement({ routePayload }) {
   }), [tabCounts, pagination]);
 
   const hasActiveSecondary = Object.entries(secondaryFilters).some(([k, v]) => {
-    if (k === 'dateFrom' || k === 'dateTo') return !! v;
+    if (k === 'dateFrom' || k === 'dateTo' || k === 'specialFilter') return !! v;
     return v !== 'all';
   });                   
 
@@ -576,7 +593,7 @@ export default function LeadManagement({ routePayload }) {
   const createLead = async (data) => {
     try {
       const lead = await createLeadApi(data);
-      if (lead) { refetch(); invalidate('supervisor-attention'); invalidate('supervisor-queues'); invalidate('supervisor-dashboard-summary'); return lead; }
+      if (lead) { refetch(); refetchCounts(); invalidate('supervisor-attention'); invalidate('supervisor-queues'); invalidate('supervisor-dashboard-summary'); return lead; }
       return null;
     } catch (err) { push(err?.response?.data?.message || err?.message || 'Failed to create lead', 'danger'); return null; }
   };
@@ -601,7 +618,7 @@ export default function LeadManagement({ routePayload }) {
   };
   const openCti              = (lead) => push(`Opening CTI desk for ${lead.studentName}…`, 'info');
   const sendRegistrationLink = (lead) => { persistLead(lead.id, { timeline: lead.timeline }); refetch(); push(`Registration link sent to ${lead.studentName}`, 'success'); };
-  const refreshLeads         = () => { refetch(); push('Leads refreshed', 'success'); };
+  const refreshLeads         = () => { refetch(); refetchCounts(); push('Leads refreshed', 'success'); };
   const handleExport = async (rows) => {
     const ids = (rows || []).map((r) => r.id).filter(Boolean);
     if (!ids.length) { push('No leads to export', 'warning'); return; }
@@ -655,14 +672,21 @@ export default function LeadManagement({ routePayload }) {
           if (!stage) return <Typography sx={{ fontSize: 12, color: 'text.disabled' }}>—</Typography>;
           const label = stageLabel(stage);
           return (
-            <StatusChip
-              status={label}
-              tone={statusPillTone(stage)}
-              dot={false}
-              size="small"
-              sx={STATUS_PILL_SX}
-              title={row.lifecycle?.waitingOn ? `${label} · waiting on ${row.lifecycle.waitingOn}` : label}
-            />
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+              <StatusChip
+                status={label}
+                tone={statusPillTone(stage)}
+                dot={false}
+                size="small"
+                sx={STATUS_PILL_SX}
+                title={row.lifecycle?.waitingOn ? `${label} · waiting on ${row.lifecycle.waitingOn}` : label}
+              />
+              {row.priority === 'Urgent' && (
+                <Box component="span" title="P1 – hot lead" sx={{ fontSize: 10.5, fontWeight: 700, color: 'error.main', bgcolor: 'error.soft', borderRadius: 1, px: 0.75, py: '1px', lineHeight: 1.4 }}>
+                  P1
+                </Box>
+              )}
+            </Box>
           );
         },
       });
@@ -730,7 +754,7 @@ export default function LeadManagement({ routePayload }) {
 
   /* ── Filter toolbar ────────────────────────────────────────── */
   const activeSecondaryCount = useMemo(
-    () => Object.entries(secondaryFilters).filter(([k, v]) => (k === 'dateFrom' || k === 'dateTo') ? !!v : v !== 'all').length,
+    () => Object.entries(secondaryFilters).filter(([k, v]) => (k === 'dateFrom' || k === 'dateTo' || k === 'specialFilter') ? !!v : v !== 'all').length,
     [secondaryFilters]
   );
   const toolbar = (
@@ -807,10 +831,17 @@ export default function LeadManagement({ routePayload }) {
         }
         tabs={PIPELINE_TABS.map((t) => ({ key: t.key, label: t.label, count: tabDisplayCounts[t.key] ?? 0 }))}
         activeTab={activeView}
-        onTabChange={setActiveView}
+        tabStyle="pill"
+        onTabChange={(key) => { setActiveView(key); if (secondaryFilters.specialFilter) setSecondaryFilters((f) => ({ ...f, specialFilter: '' })); }}
         error={error ? <><strong>Could not load leads.</strong> {error}</> : null}
         onRetry={refreshLeads}
       >
+        {SPECIAL_FILTER_NOTE[secondaryFilters.specialFilter] && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 0.75, borderBottom: 1, borderColor: 'divider', bgcolor: 'primary.soft', fontSize: 12.5, color: 'text.secondary' }}>
+            <span>Showing <strong>{SPECIAL_FILTER_NOTE[secondaryFilters.specialFilter]}</strong> ({pagination?.total ?? 0}). Tab numbers are totals across all leads.</span>
+            <Button size="small" onClick={() => setSecondaryFilters((f) => ({ ...f, specialFilter: '' }))} sx={{ fontSize: 11.5, textTransform: 'none', ml: 'auto' }}>Show all leads</Button>
+          </Box>
+        )}
         <DataTable
           columns={columns}
           data={visible}
@@ -836,11 +867,6 @@ export default function LeadManagement({ routePayload }) {
         />
       </CrmListShell>
 
-      {/* ═══════════════════════════════════════════════════════
-         Popover menus & dialogs
-         ═══════════════════════════════════════════════════════ */}
-
-      {/* ── More Filters Popover ──────────────────────────────── */}
       <Popover
         open={moreFiltersOpen}
         anchorEl={moreFiltersAnchor}
@@ -886,7 +912,6 @@ export default function LeadManagement({ routePayload }) {
         </Box>
       </Popover>
 
-      {/* ── Column Visibility Menu ────────────────────────────── */}
       <Menu anchorEl={colMenuAnchor} open={Boolean(colMenuAnchor)} onClose={() => setColMenuAnchor(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{ paper: { sx: { minWidth: 180, p: 0.5 } } }}>
@@ -900,7 +925,6 @@ export default function LeadManagement({ routePayload }) {
         ))}
       </Menu>
 
-      {/* ── Per-row context menu ──────────────────────────────── */}
       <Menu
         anchorEl={rowMenu?.anchorEl ?? null}
         open={Boolean(rowMenu)}
@@ -942,7 +966,6 @@ export default function LeadManagement({ routePayload }) {
         </MenuItem>
       </Menu>
 
-      {/* ── Add Lead menu ─────────────────────────────────────── */}
       <Menu anchorEl={addMenu} open={Boolean(addMenu)} onClose={() => setAddMenu(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         <MenuItem dense onClick={() => { setAddMenu(null); setDialog({ type: 'new' }); }}>
@@ -955,7 +978,6 @@ export default function LeadManagement({ routePayload }) {
         </MenuItem>
       </Menu>
 
-      {/* ── Export menu ────────────────────────────────────────── */}
       <Menu anchorEl={exportMenu} open={Boolean(exportMenu)} onClose={() => setExportMenu(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         <MenuItem dense onClick={() => { setExportMenu(null); handleExport(filteredRef.current); }}>
@@ -968,7 +990,6 @@ export default function LeadManagement({ routePayload }) {
         </MenuItem>
       </Menu>
 
-      {/* ── Import modal ──────────────────────────────────────── */}
       <ImportLeadsModal
         open={importOpen}
         onClose={() => setImportOpen(false)}
@@ -979,7 +1000,6 @@ export default function LeadManagement({ routePayload }) {
         }}
       />
 
-      {/* ── Dialogs ───────────────────────────────────────────── */}
       {dialog?.type === 'new' && (
         <LeadFormDialog mode="create" users={users} onClose={closeDialog}
           onSubmit={handleCreateLead}

@@ -43,6 +43,7 @@ const documentSchema = new mongoose.Schema({
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true });
 
+documentSchema.add({ lastMutation: { type: mongoose.Schema.Types.ObjectId, select: false } });
 documentSchema.index({ lead: 1, status: 1 });
 documentSchema.index({ lead: 1, documentType: 1 });
 documentSchema.index({ createdBy: 1 });

@@ -11,9 +11,14 @@ import PauseCircleIcon from '@mui/icons-material/PauseCircle';
 import PlayCircleIcon from '@mui/icons-material/PlayCircle';
 import { useAuth, getRoleCode } from '../context/AuthContext.jsx';
 import { formatDuration } from '../context/AgentContext.jsx';
-import { fetchNotifications, fetchUnreadNotificationCount } from '../api/notifications.js';
-import { ALERTS_CHANGED_EVENT, isAgentAlert } from '../utils/alertTypes.js';
+import { fetchUnreadNotificationCount } from '../api/notifications.js';
+import { AGENT_ALERT_TYPES, ALERTS_CHANGED_EVENT } from '../utils/alertTypes.js';
+
+const ALERT_POLL_MS = 5000; // how often the bell checks for new alerts (the chime plays on the same check)
 import { checkLogout } from '../api/logoutGate.js';
+import { isAlertSoundOn, playAlertSound, setAlertSoundOn } from '../utils/alertSound.js';
+import VolumeUpIcon from '@mui/icons-material/VolumeUp';
+import VolumeOffIcon from '@mui/icons-material/VolumeOff';
 import StatusChip from '../ui/mui/StatusChip.jsx';
 import logo from '../assets/tasa-logo.png';
 import { withSectionBoundary } from './ErrorBoundary.jsx';
@@ -79,30 +84,39 @@ function Header({ onToggleCollapse, sidebarExpanded, sidebarPinned, agentView, a
   const isAgent = roleCode === 'agent';
   const isCounselor = roleCode === 'counselor';
   const [unreadAlerts, setUnreadAlerts] = useState(0);
+  const [soundOn, setSoundOn] = useState(isAlertSoundOn);
   useEffect(() => {
     if (!isSupervisor && !isAgent && !isCounselor) return undefined;
     let cancelled = false;
     // The Agent Alerts page only shows some notification types, so the Agent
     // badge counts unread rows of those types rather than every unread row
     // (see utils/alertTypes.js). Supervisor and Counselor keep the count endpoint.
+    // A cheap server-side count (not the whole list), so it can be checked every few seconds.
     const countUnread = isAgent
-      ? () => fetchNotifications({ unread: 'true', limit: 500 }).then((rows) => rows.filter(isAgentAlert).length)
-      : fetchUnreadNotificationCount;
+      ? () => fetchUnreadNotificationCount(AGENT_ALERT_TYPES)
+      : () => fetchUnreadNotificationCount();
     // One request at a time: a tick is skipped while the previous one (and its automatic retries) is
     // still running, and polling pauses while the tab is hidden (it refreshes when the tab returns).
     let inFlight = false;
+    let lastCount = null; // null until the first answer, so opening the page never chimes for old alerts
     const reload = () => {
       if (inFlight) return;
       inFlight = true;
       countUnread()
-        .then((n) => { if (!cancelled) setUnreadAlerts(n); })
+        .then((n) => {
+          if (cancelled) return;
+          // Chime first, then update the badge, so the sound is not behind the number.
+          if (lastCount !== null && n > lastCount) playAlertSound();
+          lastCount = n;
+          setUnreadAlerts(n);
+        })
         .catch(() => { /* the Alerts page is still reachable */ })
         .finally(() => { inFlight = false; });
     };
     const tick = () => { if (!document.hidden) reload(); };
     const onVisible = () => { if (!document.hidden) reload(); };
     reload();
-    const id = window.setInterval(tick, 30000);
+    const id = window.setInterval(tick, ALERT_POLL_MS);
     window.addEventListener(ALERTS_CHANGED_EVENT, reload);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -267,6 +281,18 @@ function Header({ onToggleCollapse, sidebarExpanded, sidebarPinned, agentView, a
                 Refresh
               </Box>}
             </Box>
+          )}
+          {(isSupervisor || isCounselor || isAgent) && (
+            <Tooltip title={soundOn ? 'Alert sound on (click to mute)' : 'Alert sound off (click to turn on)'}>
+              <IconButton
+                aria-label={soundOn ? 'Mute alert sound' : 'Turn on alert sound'}
+                aria-pressed={soundOn}
+                onClick={() => { const next = !soundOn; setSoundOn(next); setAlertSoundOn(next); if (next) playAlertSound(); }}
+                sx={{ color: soundOn ? 'text.secondary' : 'text.disabled', ...(isAgent ? { width: 34, height: 34 } : {}) }}
+              >
+                {soundOn ? <VolumeUpIcon sx={{ fontSize: 18 }} /> : <VolumeOffIcon sx={{ fontSize: 18 }} />}
+              </IconButton>
+            </Tooltip>
           )}
           {(isSupervisor || isCounselor || isAgent) && (
             <Tooltip title={unreadAlerts > 0 ? `${unreadAlerts} unread alert${unreadAlerts === 1 ? '' : 's'}` : 'Alerts'}>

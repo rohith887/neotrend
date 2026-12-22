@@ -18,6 +18,7 @@ const assertLoginUser = (user, invalidMessage = 'Invalid email or password') => 
   if (!user || !user.role || !user.role.isActive) {
     throw new ApiError(401, invalidMessage);
   }
+  if (user.role.code === 'student') throw new ApiError(403, 'Students must use their assessment invitation');
   if (user.status !== 'active') {
     throw new ApiError(403, 'Your account has been deactivated. Contact your supervisor.');
   }

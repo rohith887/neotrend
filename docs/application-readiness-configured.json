@@ -1,0 +1,209 @@
+{
+  "at": "2026-10-27T11:41:42.983Z",
+  "source": "configured database; deployed environment not attested",
+  "database": "tasa_crm",
+  "readOnly": true,
+  "counts": {
+    "leads": 512,
+    "applications": 0,
+    "shortlists": 2,
+    "documents": 0,
+    "payments": 0
+  },
+  "endpoints": [
+    {
+      "role": "agent",
+      "endpoint": "/api/applications?page=1&limit=10",
+      "status": 403
+    },
+    {
+      "role": "supervisor",
+      "endpoint": "/api/applications?page=1&limit=10",
+      "status": 200,
+      "total": 0,
+      "summary": {
+        "total": 0,
+        "byStatus": {},
+        "inPreparation": 0,
+        "awaitingDocuments": 0,
+        "readyToSubmit": 0,
+        "awaitingAction": 0,
+        "submittedInFlight": 0,
+        "offers": 0,
+        "rejections": 0,
+        "withdrawals": 0,
+        "staleCount": 0,
+        "staleDays": 14
+      }
+    }
+  ],
+  "counselors": [
+    {
+      "actor": "counselor-1",
+      "endpoint": "/api/counselor/my-students?area=applications&page=1&limit=25",
+      "status": 200,
+      "total": 0,
+      "returnedRows": 0,
+      "summary": {
+        "draft": 0,
+        "submitted": 0,
+        "underReview": 0,
+        "offersReceived": 0,
+        "rejected": 0
+      },
+      "canonicalApplicationsInReadScope": 0
+    }
+  ],
+  "connectionScope": "remote",
+  "topology": "standalone",
+  "shortlistStatuses": [
+    {
+      "_id": "Considering",
+      "count": 1
+    },
+    {
+      "_id": "Removed",
+      "count": 1
+    }
+  ],
+  "applicationStatuses": [],
+  "registrationStatuses": [
+    {
+      "_id": "not-started",
+      "count": 512
+    }
+  ],
+  "counselingStatuses": [
+    {
+      "_id": "in-progress",
+      "count": 2
+    },
+    {
+      "_id": "not-started",
+      "count": 510
+    }
+  ],
+  "applicationReceipts": [],
+  "legacyMirrors": {
+    "_id": null,
+    "students": 0,
+    "rows": 0
+  },
+  "brokenApplicationLinks": [],
+  "indexes": {
+    "applications": [
+      {
+        "name": "_id_",
+        "key": {
+          "_id": 1
+        }
+      },
+      {
+        "name": "lead_1",
+        "key": {
+          "lead": 1
+        }
+      },
+      {
+        "name": "university_1",
+        "key": {
+          "university": 1
+        }
+      },
+      {
+        "name": "owner_1",
+        "key": {
+          "owner": 1
+        }
+      },
+      {
+        "name": "status_1",
+        "key": {
+          "status": 1
+        }
+      },
+      {
+        "name": "lead_1_createdAt_-1",
+        "key": {
+          "lead": 1,
+          "createdAt": -1
+        }
+      },
+      {
+        "name": "owner_1_status_1",
+        "key": {
+          "owner": 1,
+          "status": 1
+        }
+      },
+      {
+        "name": "university_1_status_1",
+        "key": {
+          "university": 1,
+          "status": 1
+        }
+      },
+      {
+        "name": "activeKey_1",
+        "key": {
+          "activeKey": 1
+        },
+        "unique": true,
+        "partialFilterExpression": {
+          "activeKey": {
+            "$type": "string"
+          }
+        }
+      }
+    ],
+    "workflowoperations": [
+      {
+        "name": "_id_",
+        "key": {
+          "_id": 1
+        }
+      },
+      {
+        "name": "actor_1_scope_1_key_1",
+        "key": {
+          "actor": 1,
+          "scope": 1,
+          "key": 1
+        },
+        "unique": true
+      },
+      {
+        "name": "state_1_lease_1_createdAt_1",
+        "key": {
+          "state": 1,
+          "lease": 1,
+          "createdAt": 1
+        }
+      },
+      {
+        "name": "expiresAt_1",
+        "key": {
+          "expiresAt": 1
+        },
+        "expireAfterSeconds": 0
+      },
+      {
+        "name": "state_1_updatedAt_1_lease_1",
+        "key": {
+          "state": 1,
+          "updatedAt": 1,
+          "lease": 1
+        }
+      }
+    ]
+  },
+  "observedDatabaseCommands": [
+    "aggregate",
+    "find",
+    "getMore",
+    "hello",
+    "listIndexes"
+  ],
+  "requestedCounselorMatched": true,
+  "nonReadCommands": []
+}

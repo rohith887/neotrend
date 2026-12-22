@@ -49,6 +49,7 @@ const TYPE_LABEL = {
   'task-reassigned':    'Reassigned',
   'supervisor-mention': 'Mention',
   'contact-viewed':     'Contact Viewed',
+  'lead-assigned':      'Lead Assigned',
   'info':               'Info',
 };
 
@@ -63,6 +64,7 @@ const TYPE_TONE = {
   'task-reassigned':    'primary',
   'supervisor-mention': 'info',
   'contact-viewed':     'warning',
+  'lead-assigned':      'success',
   'info':               'default',
 };
 
@@ -110,7 +112,7 @@ const userOf = (n) => {
   if (n.type === 'logout-overridden') return n.meta?.supervisorName || n.meta?.targetName || '—';
   if (
     n.type === 'task-assigned' || n.type === 'task-reassigned' || n.type === 'task-sla-breach' ||
-    n.type === 'task-overdue' || n.type === 'contact-viewed'
+    n.type === 'task-overdue' || n.type === 'contact-viewed' || n.type === 'lead-assigned'
   ) {
     return n.meta?.targetName || '—';
   }

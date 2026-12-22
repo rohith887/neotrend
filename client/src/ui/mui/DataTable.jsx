@@ -8,7 +8,6 @@ import {
   TableCell,
   TableContainer,
   TableHead,
-  TablePagination,
   TableRow,
   Typography,
 } from '@mui/material';
@@ -42,6 +41,78 @@ const SCROLLBAR_SX = {
   '&::-webkit-scrollbar-thumb': { bgcolor: 'action.disabled', borderRadius: 3 },
   '&::-webkit-scrollbar-thumb:hover': { bgcolor: 'action.active' },
 };
+
+/* ── Pagination footer: range text, rows-per-page, numbered pages ───────── */
+const pageWindow = (page, totalPages) => {
+  if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i);
+  const set = new Set([0, totalPages - 1, page - 1, page, page + 1]);
+  if (page <= 2) [1, 2, 3].forEach((i) => set.add(i));
+  if (page >= totalPages - 3) [totalPages - 2, totalPages - 3, totalPages - 4].forEach((i) => set.add(i));
+  const sorted = [...set].filter((i) => i >= 0 && i < totalPages).sort((a, b) => a - b);
+  const out = [];
+  sorted.forEach((i, idx) => {
+    if (idx && i - sorted[idx - 1] > 1) out.push('gap');
+    out.push(i);
+  });
+  return out;
+};
+
+const PAGER_BTN_SX = (active, disabled) => ({
+  minWidth: 28, height: 28, px: 0.75, border: 1,
+  borderColor: active ? 'primary.main' : 'transparent',
+  borderRadius: 1,
+  bgcolor: active ? 'primary.main' : 'transparent',
+  color: active ? 'primary.contrastText' : disabled ? 'text.disabled' : 'text.primary',
+  fontFamily: 'inherit', fontSize: 12.5, fontWeight: active ? 700 : 500, fontVariantNumeric: 'tabular-nums',
+  cursor: disabled ? 'default' : 'pointer',
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  '&:hover': disabled || active ? {} : { bgcolor: 'action.hover', borderColor: 'divider' },
+});
+
+function Pager({ count, page, pageSize, pageSizeOptions, onPage, onPageSize }) {
+  const totalPages = Math.max(1, Math.ceil(count / pageSize));
+  const cur = Math.min(page, totalPages - 1);
+  const from = count === 0 ? 0 : cur * pageSize + 1;
+  const to = Math.min(count, (cur + 1) * pageSize);
+  const go = (n) => { if (n >= 0 && n < totalPages && n !== cur) onPage(n); };
+  const nav = (label, target, aria, disabled) => (
+    <Box component="button" type="button" aria-label={aria} disabled={disabled} onClick={() => go(target)} sx={PAGER_BTN_SX(false, disabled)}>{label}</Box>
+  );
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, px: 1.5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+      <Box sx={{ fontSize: 12.5, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+        <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>{from.toLocaleString()}–{to.toLocaleString()}</Box>
+        {' '}of {count.toLocaleString()}
+      </Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 12.5, color: 'text.secondary' }}>
+        <span>Rows</span>
+        <Box
+          component="select"
+          aria-label="Rows per page"
+          value={pageSize}
+          onChange={(e) => onPageSize(Number(e.target.value))}
+          sx={{ height: 28, px: 0.75, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', color: 'text.primary', fontFamily: 'inherit', fontSize: 12.5, cursor: 'pointer' }}
+        >
+          {pageSizeOptions.map((o) => <option key={o} value={o}>{o}</option>)}
+        </Box>
+      </Box>
+      {totalPages > 1 && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }} role="navigation" aria-label="Pagination">
+          {nav('«', 0, 'First page', cur === 0)}
+          {nav('‹', cur - 1, 'Previous page', cur === 0)}
+          {pageWindow(cur, totalPages).map((n, i) => (n === 'gap'
+            ? <Box key={`gap-${i}`} component="span" sx={{ px: 0.5, color: 'text.disabled', fontSize: 12.5 }}>…</Box>
+            : (
+              <Box key={n} component="button" type="button" aria-label={`Page ${n + 1}`} aria-current={n === cur ? 'page' : undefined}
+                onClick={() => go(n)} sx={PAGER_BTN_SX(n === cur, false)}>{n + 1}</Box>
+            )))}
+          {nav('›', cur + 1, 'Next page', cur >= totalPages - 1)}
+          {nav('»', totalPages - 1, 'Last page', cur >= totalPages - 1)}
+        </Box>
+      )}
+    </Box>
+  );
+}
 
 const displayValue = (row, col) => {
   const v = rowValue(row, col);
@@ -353,29 +424,20 @@ function DataTable({
             gap: 1,
             borderTop: '1px solid',
             borderColor: 'divider',
-            bgcolor: 'grey.50',
-            minHeight: 44,
+            bgcolor: 'background.paper',
+            minHeight: 48,
+            py: 0.5,
           }}
         >
           <Box sx={{ display: 'flex', alignItems: 'center', px: 1.5 }}>{tfoot}</Box>
           {!hidePagination && (
-            <TablePagination
-              component="div"
-              sx={{
-                flexShrink: 0,
-                '& .MuiTablePagination-toolbar': { minHeight: 44, py: 0 },
-                '& .MuiTablePagination-selectLabel, & .MuiTablePagination-displayedRows': { fontSize: 12.5, color: 'text.secondary' },
-              }}
+            <Pager
               count={totalCount ?? sorted.length}
-              page={Math.min(page, Math.max(0, Math.ceil((totalCount ?? sorted.length) / pageSize) - 1))}
-              onPageChange={(_, next) => setPage(next)}
-              rowsPerPage={pageSize}
-              onRowsPerPageChange={(e) => {
-                setPageSize(Number(e.target.value));
-                setPage(0);
-              }}
-              rowsPerPageOptions={pageSizeOptions}
-              labelRowsPerPage="Rows"
+              page={page}
+              pageSize={pageSize}
+              pageSizeOptions={pageSizeOptions}
+              onPage={setPage}
+              onPageSize={(n) => { setPageSize(n); setPage(0); }}
             />
           )}
         </Box>

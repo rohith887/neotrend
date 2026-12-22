@@ -6,6 +6,7 @@ const { buildCallbackDateTime } = require('./interaction.service');
 const { syncReferralStatus } = require('./referral.service');
 const { activeLeadsFilter } = require('./leadDrop.service');
 const { RNR_DISPOSITION_NAME } = require('./rnr.service');
+const { startOfDayInTz, addLocalDays } = require('../utils/dateTime');
 
 /**
  * AGENT WORK QUEUE
@@ -78,11 +79,11 @@ const buildEntry = (lead, cbInteraction) => {
   };
 };
 
-const getWorkQueue = async (agentId) => {
+const getWorkQueue = async (agentId, { leadIds = null } = {}) => {
   // All of the agent's non-terminal, non-dropped leads — the candidates for
   // the queue. Dropped leads are deliberately excluded (see leadDrop.service).
   const leads = await Lead.find({
-    assignedTo: agentId,
+    ...(leadIds ? { _id: { $in: leadIds } } : { assignedTo: agentId }),
     status: { $nin: TERMINAL_STATUSES },
     ...activeLeadsFilter(),
   })
@@ -106,32 +107,30 @@ const getWorkQueue = async (agentId) => {
   // pending while the LATEST interaction on the lead is itself a scheduled
   // callback — a newer non-callback disposition (RNR, Interested, ...)
   // supersedes it, so the follow-up is no longer pending.
-  const interactions = await Interaction.find({
-    lead: { $in: leads.map((l) => l._id) },
-  })
-    .sort({ calledAt: -1, createdAt: -1 })
-    .lean();
-
-  const latestByLead = new Map();
-  for (const it of interactions) {
-    if (!latestByLead.has(String(it.lead))) latestByLead.set(String(it.lead), it);
-  }
+  const latestRows = await Lead.aggregate([
+    { $match: { _id: { $in: leads.map(l => l._id) } } },
+    { $lookup: { from: 'interactions', let: { studentId: '$_id' }, pipeline: [
+      { $match: { $expr: { $eq: ['$lead', '$$studentId'] } } },
+      { $sort: { calledAt: -1, createdAt: -1, _id: -1 } }, { $limit: 1 },
+      { $project: { lead: 1, dispositionName: 1, dispositionPriority: 1, interestLevel: 1,
+        callbackDate: 1, callbackTime: 1, callbackDateTime: 1, callbackCompletedAt: 1, remarks: 1 } },
+    ], as: 'latest' } },
+    { $project: { latest: { $arrayElemAt: ['$latest', 0] } } },
+  ]);
+  const latestByLead = new Map(latestRows.filter(row => row.latest).map(row => [String(row._id), row.latest]));
 
   const entries = leads
     .filter((lead) => {
       const latest = latestByLead.get(String(lead._id));
       const isRealScheduledCallback =
         !!latest?.callbackDateTime && latest.dispositionName !== RNR_DISPOSITION_NAME;
-      return lead.status === 'callback' || isRealScheduledCallback;
+      return !latest?.callbackCompletedAt && (lead.status === 'callback' || isRealScheduledCallback);
     })
     .map((lead) => buildEntry(lead, latestByLead.get(String(lead._id))));
 
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const startOfTomorrow = new Date(startOfToday);
-  startOfTomorrow.setDate(startOfTomorrow.getDate() + 1);
-  const startOfDayAfter = new Date(startOfTomorrow);
-  startOfDayAfter.setDate(startOfDayAfter.getDate() + 1);
+  const startOfToday = startOfDayInTz(new Date());
+  const startOfTomorrow = addLocalDays(startOfToday, 1);
+  const startOfDayAfter = addLocalDays(startOfToday, 2);
 
   const buckets = {
     callbacksOverdue: [],
@@ -171,16 +170,24 @@ const getWorkQueue = async (agentId) => {
  * made). The lead leaves the callback queue via the terminal status
  * 'callback-completed', and an audit entry is recorded.
  */
-const completeCallback = async (agentId, { leadId } = {}) => {
+const completeCallback = async (agentId, { leadId } = {}, { counselor = false } = {}) => {
   if (!leadId) throw new ApiError(400, 'leadId is required');
 
   const lead = await Lead.findOne({
     _id: leadId,
-    assignedTo: agentId,
+    ...(counselor ? { counselorAssigned: agentId, $or: [{ counselorClaimExpiresAt: null }, { counselorClaimExpiresAt: { $gt: new Date() } }] } : { assignedTo: agentId }),
     status: { $nin: TERMINAL_STATUSES },
     ...activeLeadsFilter(),
   });
   if (!lead) throw new ApiError(404, 'Callback not found in your queue');
+
+  const latest = await Interaction.findOne({ lead: leadId }).sort({ calledAt: -1, createdAt: -1, _id: -1 });
+  if (latest?.dispositionCode && latest.callbackDateTime) {
+    const completedAt = latest.callbackCompletedAt || new Date();
+    await Interaction.updateOne({ _id: latest._id }, { $set: { callbackCompletedAt: completedAt } });
+    await require('../models/Task').updateMany({ sourceInteraction: latest._id, status: { $in: ['pending', 'in-progress'] } },
+      { $set: { status: 'done', completedAt, completedBy: agentId } });
+  }
 
   await Lead.updateOne(
     { _id: leadId },
@@ -217,7 +224,7 @@ const completeCallback = async (agentId, { leadId } = {}) => {
  * Reschedule the callback for a lead in the agent's queue.
  * Updates the latest scheduled interaction and records an audit entry.
  */
-const rescheduleCallback = async (agentId, { leadId, callbackDate, callbackTime } = {}) => {
+const rescheduleCallback = async (agentId, { leadId, callbackDate, callbackTime } = {}, { counselor = false } = {}) => {
   if (!leadId) throw new ApiError(400, 'leadId is required');
   if (!callbackDate || !callbackTime) {
     throw new ApiError(400, 'Callback date and time are required');
@@ -231,7 +238,7 @@ const rescheduleCallback = async (agentId, { leadId, callbackDate, callbackTime 
 
   const lead = await Lead.findOne({
     _id: leadId,
-    assignedTo: agentId,
+    ...(counselor ? { counselorAssigned: agentId, $or: [{ counselorClaimExpiresAt: null }, { counselorClaimExpiresAt: { $gt: new Date() } }] } : { assignedTo: agentId }),
     status: { $nin: TERMINAL_STATUSES },
     ...activeLeadsFilter(),
   })
@@ -251,6 +258,8 @@ const rescheduleCallback = async (agentId, { leadId, callbackDate, callbackTime 
     { _id: existing._id },
     { $set: { callbackDate, callbackTime, callbackDateTime } }
   );
+  await require('../models/Task').updateMany({ sourceInteraction: existing._id, status: { $in: ['pending', 'in-progress'] } },
+    { $set: { dueAt: callbackDateTime } });
 
   await Lead.updateOne(
     { _id: leadId },

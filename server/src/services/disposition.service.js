@@ -1,4 +1,25 @@
 const Disposition = require('../models/Disposition');
+const ApiError = require('../utils/ApiError');
+
+// Ordered Agent call outcomes. Legacy master rows/IDs remain intact for
+// Counselor workflows, old clients and historical reports.
+const AGENT_DISPOSITIONS = [
+  ['CONNECTED', 'Connected'],
+  ['RNR', 'RNR'],
+  ['NOT_REACHABLE', 'Switched Off / Not Reachable'],
+  ['CALL_BACK_REQUESTED', 'Call Back Requested'],
+  ['FOLLOW_UP_REQUIRED', 'Follow-up Required', 'follow-up'],
+  ['NOT_ELIGIBLE', 'Not Eligible'],
+  ['APPLICATION_FOLLOW_UP', 'Application Status Follow-up', 'application'],
+  ['OFFER_FOLLOW_UP', 'Offer Letter Follow-up', 'application'],
+  ['DEPOSIT_FOLLOW_UP', 'Deposit Follow-up', 'payment'],
+  ['VISA_FOLLOW_UP', 'Visa Follow-up', 'visa'],
+].map(([code, name, taskType], order) => ({ code, name, order, taskType: taskType || null,
+  requiresCallback: code === 'CALL_BACK_REQUESTED' || Boolean(taskType),
+  allowsQualification: !['RNR', 'NOT_REACHABLE', 'NOT_ELIGIBLE'].includes(code),
+  applicationContext: ['APPLICATION_FOLLOW_UP', 'OFFER_FOLLOW_UP', 'DEPOSIT_FOLLOW_UP', 'VISA_FOLLOW_UP'].includes(code),
+}));
+const agentDefinition = disposition => AGENT_DISPOSITIONS.find(definition => definition.code === disposition?.code);
 
 const INTEREST_LEVELS = [
   { code: 'P1', label: 'P1 — Register / Enroll immediately',     description: 'Interested and ready to enroll/register immediately.' },
@@ -10,12 +31,15 @@ const INTEREST_LEVELS = [
  * Return all active master dispositions, ordered by type then name.
  * Only exposes fields the agent needs — no internal config leaks.
  */
-const listDispositions = async () => {
-  const docs = await Disposition.find({ isActive: true })
+const listDispositions = async ({ catalog = 'legacy' } = {}) => {
+  if (!['agent', 'legacy'].includes(catalog)) throw new ApiError(400, 'Invalid disposition catalog');
+  const docs = await Disposition.find({ isActive: true, ...(catalog === 'agent'
+    ? { code: { $in: AGENT_DISPOSITIONS.map(d => d.code) } } : { agentOnly: { $ne: true } }) })
     .sort({ type: 1, name: 1 })
     .lean();
 
-  return docs.map((d) => ({
+  const ordered = catalog === 'agent' ? AGENT_DISPOSITIONS.map(def => docs.find(d => d.code === def.code)).filter(Boolean) : docs;
+  return ordered.map((d) => ({
     id:               String(d._id),
     name:             d.name,
     label:            d.label || d.name,
@@ -23,6 +47,8 @@ const listDispositions = async () => {
     requiresProfile:  d.requiresProfile,
     priority:         d.priority,
     type:             d.type,
+    timezone:         require('../utils/dateTime').businessTimezone,
+    ...(agentDefinition(d) ? { ...agentDefinition(d), label: agentDefinition(d).name } : {}),
   }));
 };
 
@@ -70,7 +96,14 @@ const ensureDefaultDispositions = async () => {
       { upsert: true }
     );
   }
+  for (const definition of AGENT_DISPOSITIONS) {
+    await Disposition.updateOne({ name: definition.name }, { $set: {
+      code: definition.code, label: definition.name, type: 'normal', priority: null,
+      requiresCallback: definition.requiresCallback, requiresProfile: false,
+      agentOnly: !['RNR', 'NOT_REACHABLE'].includes(definition.code), isActive: true,
+    } }, { upsert: true });
+  }
   return true;
 };
 
-module.exports = { listDispositions, listInterestLevels, ensureDefaultDispositions };
+module.exports = { listDispositions, listInterestLevels, ensureDefaultDispositions, AGENT_DISPOSITIONS, agentDefinition };

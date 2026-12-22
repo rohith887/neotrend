@@ -1,6 +1,7 @@
 const Document = require('../models/Document');
 const Lead = require('../models/Lead');
 const ApiError = require('../utils/ApiError');
+const operations = require('./workflowOperation.service');
 const { assertDocumentVerifiable } = require('./stageGuards');
 const { activeLeadsFilter } = require('./leadDrop.service');
 
@@ -34,82 +35,77 @@ const getDocumentSummary = async (leadId) => {
   };
 };
 
-const createDocument = async (payload, userId) => {
+const AUDIT_FIELDS = ['documentType', 'category', 'required', 'status', 'uploadedAt', 'verifiedAt', 'verifiedBy'];
+const snapshot = doc => Object.fromEntries(AUDIT_FIELDS.filter(k => doc[k] !== undefined).map(k => [k, doc[k]]));
+const documentValues = (lead, payload, userId) => ({
+  lead: lead._id, studentName: lead.studentName, referenceId: lead.referenceId,
+  documentType: payload.documentType, documentName: payload.documentName || '',
+  category: payload.category || 'other', required: payload.required !== false,
+  status: payload.status || 'missing', remarks: payload.remarks || '', createdBy: userId,
+  ...(payload.status === 'verified' ? { verifiedAt: new Date(), verifiedBy: userId } : {}),
+});
+const createDocument = async (payload, userId, key = operations.keyFrom()) => {
   const lead = await Lead.findById(payload.lead).lean();
   if (!lead) throw new ApiError(404, 'Lead not found');
-
-  const doc = await Document.create({
-    lead: lead._id,
-    studentName: lead.studentName,
-    referenceId: lead.referenceId,
-    documentType: payload.documentType,
-    documentName: payload.documentName || '',
-    category: payload.category || 'other',
-    required: payload.required !== false,
-    status: payload.status || 'missing',
-    remarks: payload.remarks || '',
-    createdBy: userId,
-  });
-
-  return doc;
+  const result = await operations.run({ actor: userId, key, scope: `document:create:${lead._id}`,
+    payload, model: 'Document', lead: lead._id, action: 'created', prepare: async id => {
+      const doc = new Document({ _id: id, ...documentValues(lead, payload, userId) });
+      return { doc, effects: { after: snapshot(doc), changedFields: Object.keys(payload).filter(k => k !== 'lead') } };
+    } });
+  return { ...await Document.findById(result.id).lean(), propagation: result.propagation };
 };
 
-const updateDocument = async (docId, payload, userId) => {
-  const doc = await Document.findById(docId);
-  if (!doc) throw new ApiError(404, 'Document not found');
-  assertDocumentVerifiable(doc.status, payload.status);
-
-  if (payload.status !== undefined) {
-    doc.status = payload.status;
-    if (payload.status === 'verified') {
-      doc.verifiedAt = new Date();
-      doc.verifiedBy = userId;
-    }
-    if (payload.status === 'received' && !doc.uploadedAt) {
-      doc.uploadedAt = new Date();
-    }
-  }
-  if (payload.documentType !== undefined) doc.documentType = payload.documentType;
-  if (payload.documentName !== undefined) doc.documentName = payload.documentName;
-  if (payload.category !== undefined) doc.category = payload.category;
-  if (payload.required !== undefined) doc.required = payload.required;
-  if (payload.rejectionReason !== undefined) doc.rejectionReason = payload.rejectionReason;
-  if (payload.remarks !== undefined) doc.remarks = payload.remarks;
-
-  await doc.save();
-  return Document.findById(docId).lean();
+const updateDocument = async (docId, payload, userId, key = operations.keyFrom()) => {
+  const current = await Document.findById(docId).lean();
+  if (!current) throw new ApiError(404, 'Document not found');
+  assertDocumentVerifiable(current.status, payload.status);
+  const fields = ['status', 'documentType', 'documentName', 'category', 'required', 'rejectionReason', 'remarks'];
+  const accepted = Object.fromEntries(fields.filter(k => payload[k] !== undefined).map(k => [k, payload[k]]));
+  const result = await operations.run({ actor: userId, key, scope: `document:update:${docId}`,
+    payload: accepted, entity: docId, model: 'Document', lead: current.lead, action: 'updated', prepare: async () => {
+      const doc = await Document.findById(docId);
+      if (!doc) throw new ApiError(404, 'Document not found');
+      const before = snapshot(doc);
+      Object.assign(doc, accepted);
+      if (payload.status === 'verified') { doc.verifiedAt = new Date(); doc.verifiedBy = userId; }
+      if (payload.status === 'received' && !doc.uploadedAt) doc.uploadedAt = new Date();
+      return { doc, effects: { before, after: snapshot(doc), changedFields: Object.keys(accepted) } };
+    } });
+  return { ...await Document.findById(result.id).lean(), propagation: result.propagation };
 };
 
-const deleteDocument = async (docId) => {
-  const doc = await Document.findById(docId);
-  if (!doc) throw new ApiError(404, 'Document not found');
-  await doc.deleteOne();
-  return { success: true };
+const deleteDocument = async (docId, userId, key, leadId) => {
+  const result = await operations.run({ actor: userId, key, scope: `document:delete:${docId}`,
+    payload: {}, entity: docId, model: 'Document', lead: leadId, action: 'deleted', prepare: async () => {
+      const doc = await Document.findById(docId);
+      if (!doc) throw new ApiError(404, 'Document not found');
+      return { doc, effects: { before: snapshot(doc) } };
+    } });
+  return result.propagation;
 };
 
-const bulkCreateDocuments = async (leadId, documents, userId) => {
+const bulkCreateDocuments = async (leadId, documents, userId, key = operations.keyFrom()) => {
   const lead = await Lead.findById(leadId).lean();
   if (!lead) throw new ApiError(404, 'Lead not found');
-
-  const docs = documents.map(d => ({
-    lead: lead._id,
-    studentName: lead.studentName,
-    referenceId: lead.referenceId,
-    documentType: d.documentType,
-    documentName: d.documentName || '',
-    category: d.category || 'other',
-    required: d.required !== false,
-    status: d.status || 'missing',
-    remarks: d.remarks || '',
-    createdBy: userId,
-  }));
-
-  const created = await Document.insertMany(docs);
+  // Validate the whole batch before the first primary write, as insertMany did.
+  for (const payload of documents) await new Document(documentValues(lead, payload, userId)).validate();
+  const created = [];
+  for (let index = 0; index < documents.length; index++) {
+    try {
+      created.push(await createDocument({ ...documents[index], lead: leadId, _batchHash: operations.hash(documents), _batchIndex: index },
+        userId, operations.hash({ key, index })));
+    } catch (error) {
+      if (!created.length) throw error;
+      throw new ApiError(error.statusCode || 503, 'Document batch incomplete; some records committed. Retry the unchanged batch with the same Idempotency-Key.',
+        [{ committedIds: created.map(doc => String(doc._id)), failedIndex: index }]);
+    }
+  }
   return created;
 };
 
 const getDocumentQueue = async (counselorUserId, rawQuery = {}) => {
-  const leads = await Lead.find({ assignedTo: counselorUserId, ...activeLeadsFilter() }).lean();
+  const counselor = await require('./counselorAccess.service').counselorUser(counselorUserId);
+  const leads = counselor ? (await require('./counselorAccess.service').owned(counselorUserId)).filter(require('./counselorStages.service').documentsEligible) : await Lead.find({ assignedTo: counselorUserId, ...activeLeadsFilter() }).lean();
   const leadIds = leads.map(l => l._id);
 
   if (leadIds.length === 0) {
@@ -174,6 +170,12 @@ const getDocumentQueue = async (counselorUserId, rawQuery = {}) => {
     : students;
 
   const statusFilter = rawQuery.status || '';
+  if (counselor) {
+    const state = row => require('./counselor.ops.service').docState(docsByLead.get(String(row.lead._id)) || []);
+    const status = rawQuery.status === 'under-review' ? 'underReview' : rawQuery.status;
+    return { students: filtered.filter(row => !status || state(row) === status),
+      summary: { totalStudents: filtered.length, ...Object.fromEntries(['pending','underReview','verified','rejected'].map(key => [key, filtered.filter(row => state(row) === key).length])) } };
+  }
   const statusFiltered = statusFilter
     ? filtered.filter(s => {
         if (statusFilter === 'pending') return s.missingDocuments > 0 || s.totalDocuments === 0;

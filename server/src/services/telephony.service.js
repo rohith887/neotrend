@@ -4,51 +4,17 @@ const { logWarn, logError } = require('../utils/logger');
 const callService = require('./call.service');
 const { buildClientFromConfig } = require('./ami.service');
 
-/* ──────────────────────────────────────────────────────────────────────
-   AMI telephony facade — the layer between the call controller and the
-   Asterisk Manager Interface socket.
-
-   Start Call        → AMI `Originate` (rings SIP/9999, then the
-                       `gr-cloud-calling` dialplan dials the student)
-   End Call          → AMI `Hangup` against the exact tracked channel
-   Real lifecycle    → AMI events (Newchannel/Newstate/Dial/Answer/Bridge/
-                       Hangup/OriginateResponse/Cdr) mapped to the existing
-                       TASA Call.status vocabulary
-
-   Correlation:
-     providerCallId = Asterisk Uniqueid (agent leg)
-     channel        = agent-leg channel (SIP/9999-xxxx)
-     linkedId       = Asterisk Linkedid (call-chain root, shared by legs)
-     TASA_CALLID    = Mongo Call._id (carried on the agent leg + propagated
-                      to the student leg by the PBX dialplan)
-
-   The in-memory `Uniqueid → callId` map is rebuilt from live TASA Call
-   records after every boot / reconnect, so events keep finding the right
-   record without persisting the map itself.
-   ────────────────────────────────────────────────────────────────────── */
 
 const amiClient = buildClientFromConfig(config);
 
-// ── Correlation state (rebuilt from the DB; never the source of truth) ──
-// uniqueId → TASA callId (string _id)
 const uniqueIdMap = new Map();
-// channel name → TASA callId
 const channelMap = new Map();
-// ActionID → TASA callId for in-flight originates (OriginateResponse has no
-// uniqueid/channel correlation guarantee, so the ActionID closes that gap)
 const pendingOriginateMap = new Map();
-// callId → seen-connected flag (Hangup cause mapping needs to know whether
-// the legs ever bridged before deciding completed vs cancelled)
 const connectedMap = new Map();
-// callId → timer for pruning the correlation maps after the CDR window
 const cleanupTimers = new Map();
-// Per-call serialized apply queue so racing AMI events never interleave
-// their read→decide→write status transitions out of order.
 const applyQueues = new Map();
 
 const PRUNE_MS = 120000; // keep map entries 2min past terminal (CDR window)
-
-/* ── Public surface ─────────────────────────────────────────────────── */
 
 const assertAmiConfigured = () => {
   if (!config.telephony.isConfigured) {
@@ -67,13 +33,6 @@ const isBrowserOrigination = () => config.telephony.originator === 'browser';
 const sanitizeNumber = (value) =>
   String(value || '').replace(/[^\d+]/g, '').trim();
 
-/**
- * Browser-originated dial string: BROWSER_DIAL_PREFIX + digits (default '0' +
- * digits — the same verified dial string the AMI flow used), so the browser's
- * INVITE lands on the same PBX dialplan route. A leading '+' and any leading
- * zeros are stripped first so an already-prefixed number can never double up.
- * Set BROWSER_DIAL_PREFIX= (empty) to dial the stored number as-is.
- */
 const buildBrowserDialNumber = (raw) => {
   const digits = sanitizeNumber(raw).replace(/^\+/, '').replace(/^0+/, '');
   if (!digits) return '';
@@ -116,65 +75,26 @@ const getConfigStatus = () => {
 };
 
 
-/**
- * Boot the AMI connection. Non-blocking: the client auto-reconnects forever
- * in the background; Originate/Hangup fail honestly (503) until it is ready.
- * Auth/connection errors are logged and NEVER bring the Express process down.
- */
 const init = () => {
   assertAmiConfigured();
   wireAmiEvents();
   amiClient.start();
-
-  // The AMI socket may already be up before this boot code runs (server
-  // restarts with a live call open). Rebuild the correlation map from
-  // whatever live Call records exist right now.
   rebuildCorrelationFromDb().catch(() => {});
 
   return amiClient;
 };
 
 
-/** Informational only. `false` does not crash anything — it is expected when
- *  AMI is down, auth is rejected, or no credentials are configured yet. */
 const isAmiReady = () => amiClient.isReady;
 
-/**
- * Graceful shutdown: Logoff + close the AMI socket and reject in-flight
- * actions so the process can exit cleanly.
- */
 const shutdown = () => {
   amiClient.stop();
 };
 
-/* ── Originate ───────────────────────────────────────────────────────── */
 
-/**
- * Originate a call for an already-persisted TASA Call record.
- *
- * The controller must create the Call FIRST (that gives us a REAL Mongo
- * _id — never a fake one) and pass it here so TASA_CALLID/TASA_LEADID/
- * TASA_AGENTID carry the true identifiers onto the channel.
- *
- * Sequence: AMI `Originate` rings SIP/<extension> (the agent softphone) into
- * the PBX `gr-cloud-calling` context at extension `s`. When the agent answers,
- * that dialplan reads var1..var7 and dials the customer through a trunk —
- * the student leg is placed by Asterisk, not by a second Node.js action.
- *
- * @returns {Promise<{accepted: boolean}>} resolves when Asterisk ACCEPTS the
- *   originate action. The real progress (ringing/answered/connected/failed)
- *   arrives over the AMI event stream from then on.
- * @throws {ApiError} 422 no number / 502 PBX rejected / 503 AMI unreachable.
- */
 const notReadyError = () =>
   new ApiError(503, `${amiClient.readiness.message} Start Call is unavailable until Asterisk AMI is ready.`);
 
-/**
- * Verified-Hathway C2C dial string: '0' + customer number. Any leading zeros
- * on the stored number are stripped first so an already-prefixed number can
- * never become a duplicated "00…" prefix. The gr-cloud-calling 's' dialplan
- * consumes this as var2/var4 and as the agent-leg CallerID.
- */
 const buildDialNumber = (raw) => {
   const digits = sanitizeNumber(raw).replace(/^\+/, '').replace(/^0+/, '');
   return digits ? `0${digits}` : '';
@@ -190,24 +110,11 @@ const originateCall = async ({ callId, leadId, agentId, studentNumber, extension
     throw notReadyError();
   }
 
-  // The agent leg endpoint: default to the agent's own per-user PJSIP
-  // WebRTC extension when one is configured, else the shared AMI_EXTENSION.
   const ext = String(extension || '').trim() || getAgentExtension();
   const cfg = config.telephony.ami;
   const agentChannel = `${cfg.channelTech}/${ext}`;
 
-  // VERIFIED HATHWAY C2C VARIABLES — the gr-cloud-calling 's' dialplan reads
-  // var1..var7 and dials the customer through a trunk itself; Node.js NEVER
-  // places the customer leg. TASA_* variables are kept alongside so Asterisk
-  // events still correlate back to this Mongo call (channel vars propagate to
-  // bridged legs unless the dialplan clears them).
-  //   var1 = AccountCode/correlation ID
-  //   var2 = 0 + customer number
-  //   var3 = TRUNK
-  //   var4 = 0 + customer number
-  //   var5 = ACCOUNT_PREFIX
-  //   var6 = agent extension
-  //   var7 = ActionID / call reference
+
   const variables = [
     `var1=${callId}`,
     `var2=${dialNumber}`,
@@ -222,9 +129,6 @@ const originateCall = async ({ callId, leadId, agentId, studentNumber, extension
   ].join(',');
 
   const result = await amiClient.action('Originate', {
-    // ActionID = correlation ID (verified Hathway behavior) so Asterisk echoes
-    // it back on OriginateResponse and the OriginateResponse correlation map
-    // needs no separate lookup.
     ActionID: String(callId),
     Channel: agentChannel,        // PJSIP/<agent ext> (WebRTC) or SIP/<agent ext>
     Exten: 's',
@@ -243,8 +147,6 @@ const originateCall = async ({ callId, leadId, agentId, studentNumber, extension
     throw new ApiError(502, 'The PBX rejected the call. Please try again.');
   }
 
-  // Remember this action for OriginateResponse correlation. The ActionID now
-  // equals the TASA call id, so the map entry is the identity mapping.
   if (result.ActionID) {
     pendingOriginateMap.set(result.ActionID, String(callId));
     prunePendingOriginate();
@@ -253,15 +155,6 @@ const originateCall = async ({ callId, leadId, agentId, studentNumber, extension
   return { accepted: true };
 };
 
-/**
- * Hang up the exact tracked agent channel via AMI.
- *
- * @param {{channel?: string, providerCallId?: string}} call the Call doc.
- * @returns {Promise<{confirmed: boolean, absent: boolean}>}
- *   absent=true means the channel is already gone — treat as an end and let
- *   the AMI Hangup event confirm the terminal status on the record.
- * @throws {ApiError} 503 AMI unavailable (never fabricate an ended state).
- */
 const hangupCall = async ({ channel, providerCallId }) => {
   assertAmiConfigured();
 
@@ -304,33 +197,19 @@ const hangupCall = async ({ channel, providerCallId }) => {
   throw new ApiError(502, 'Asterisk rejected the hang-up. The call is still live.');
 };
 
-/* ── AMI event handling / FSM ────────────────────────────────────────── */
 
 const wireAmiEvents = () => {
-  // 'ready' = first successful login, 'reconnect' = after a drop. Rebuild
-  // the correlation map both times so live events keep resolving.
   // Never let an AMI handler crash the process, but leave a trace: a failed update means a call record may
   // not reflect the real line. Only the event name is logged (events carry caller numbers).
   amiClient.on('ready', () => { rebuildCorrelationFromDb().catch((err) => logError('ami-correlation', err, { trigger: 'ready' })); });
   amiClient.on('reconnect', () => { rebuildCorrelationFromDb().catch((err) => logError('ami-correlation', err, { trigger: 'reconnect' })); });
   amiClient.on('event', (event) => { handleAmiEvent(event).catch((err) => logError('ami-event', err, { event: String(event?.Event || 'unknown') })); });
-
-  // CRITICAL: a rejected AMI login / dropped socket must NEVER crash the
-  // Express process. Mark the client not-ready (isReady stays false) and log
-  // loudly; the AMI client then enters a 5-minute auth cooldown for a
-  // rejected Login (or its normal backoff for a network drop) so the API
-  // keeps serving. Start/End Call return clean 503s until the login succeeds.
   amiClient.on('error', (err) => {
     // eslint-disable-next-line no-console
     console.error(`[ami] ${err && err.message ? err.message : err}`);
   });
 };
 
-/**
- * Resolve which TASA call an AMI event belongs to.
- * Priority: TASA_CALLID channel var → Uniqueid → channel name → Linkedid →
- * originating ActionID. Returns the Mongo callId string or null.
- */
 const correlateEvent = (event) => {
   for (const v of eventVariableValues(event.Variable)) {
     if (v.startsWith('TASA_CALLID=')) return v.slice('TASA_CALLID='.length) || null;
@@ -342,13 +221,11 @@ const correlateEvent = (event) => {
   return null;
 };
 
-/** Normalize the repeated `Variable:` header into a list of `a=b` strings. */
 const eventVariableValues = (variable) => {
   if (variable == null) return [];
   return (Array.isArray(variable) ? variable : [variable]);
 };
 
-/** Register a channel/uniqueid under the resolved callId + persist it. */
 const registerChannel = (callId, { uniqueId, channel, linkedId }) => {
   if (uniqueId) uniqueIdMap.set(uniqueId, callId);
   if (channel) channelMap.set(channel, callId);
@@ -411,10 +288,6 @@ const terminalFromHangup = (event, wasConnected) => {
   return { status: 'failed', note: `hangup:${cause} ${causeTxt}` };
 };
 
-/**
- * AMI event → existing TASA status mapping (idempotent by construction;
- * applyProviderStatus enforces terminal-final + forward-only live moves).
- */
 const handleAmiEvent = async (event) => {
   if (!event || !event.Event) return;
 
@@ -529,7 +402,7 @@ const handleAmiEvent = async (event) => {
   }
 };
 
-/** Link/Bridge events name their legs as Channel1/Channel2 by name. */
+
 const correlateBridgePair = (event) => {
   for (const key of ['Channel1', 'Channel2', 'Channel']) {
     if (event[key] && channelMap.has(event[key])) return channelMap.get(event[key]);
@@ -537,11 +410,6 @@ const correlateBridgePair = (event) => {
   return null;
 };
 
-/**
- * Rebuild the in-memory correlation map from live TASA Call records after a
- * server boot or an AMI reconnect. The DB is the only source of truth — the
- * maps are a cache so events can find their Mongo record again.
- */
 const rebuildCorrelationFromDb = async () => {
   const live = await callService.listLiveCalls();
   uniqueIdMap.clear();
@@ -565,7 +433,6 @@ module.exports = {
   getReadiness: () => amiClient.readiness,
   originateCall,
   hangupCall,
-  // Exposed for tests / diagnostics only — real telephony never needs these.
   _ami: amiClient,
   _correlateEvent: correlateEvent,
   _handleAmiEvent: handleAmiEvent,

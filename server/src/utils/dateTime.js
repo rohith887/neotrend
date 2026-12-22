@@ -5,15 +5,12 @@ const { businessTimezone } = require('../config');
 // Date objects. All interaction timestamps are stored in UTC; converting the
 // business-day boundaries to UTC lets every module filter identical rows.
 const startOfDayInTz = (date, tz = businessTimezone) => {
-  const local = new Date(new Date(date).toLocaleString('en-US', { timeZone: tz }));
-  local.setHours(0, 0, 0, 0);
-  return local;
+  const { y, mo, d } = localYmd(date, tz);
+  return localClockToUtc(tz, y, mo, d);
 };
 
 const endOfDayInTz = (date, tz = businessTimezone) => {
-  const end = startOfDayInTz(date, tz);
-  end.setHours(23, 59, 59, 999);
-  return end;
+  return new Date(addLocalDays(date, 1, tz).getTime() - 1);
 };
 
 // { start, end } for the current business "today".
@@ -39,9 +36,7 @@ const dateKeyInTz = (date, tz = businessTimezone) => {
 // business TZ through the end of today).
 const startOfDayNDaysAgoInTz = (daysAgo, tz = businessTimezone) => {
   const now = new Date();
-  const start = startOfDayInTz(now, tz);
-  start.setDate(start.getDate() - daysAgo);
-  return start;
+  return addLocalDays(now, -daysAgo, tz);
 };
 
 // ── Business-timezone local↔UTC clock helpers ─────────────────────
@@ -50,14 +45,22 @@ const startOfDayNDaysAgoInTz = (daysAgo, tz = businessTimezone) => {
 
 // UTC offset (minutes) of a timezone at the given instant.
 const offsetMinutesAt = (tz, date) => {
-  const wall = new Date(date.toLocaleString('en-US', { timeZone: tz }));
-  return (wall.getTime() - date.getTime()) / 60000;
+  const instant = new Date(date);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(instant);
+  const get = type => Number(parts.find(part => part.type === type).value);
+  const wall = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+  return (wall - Math.floor(instant.getTime() / 1000) * 1000) / 60000;
 };
 
 // Build a UTC Date from business-local clock components.
 const localClockToUtc = (tz, y, mo, d, h = 0, mi = 0, s = 0, ms = 0) => {
   const naive = Date.UTC(y, mo - 1, d, h, mi, s, ms);
-  return new Date(naive - offsetMinutesAt(tz, new Date(naive)) * 60000);
+  let instant = naive - offsetMinutesAt(tz, new Date(naive)) * 60000;
+  // Resolve the offset at the resulting instant as well (DST may differ
+  // between naive UTC and the requested local clock).
+  instant = naive - offsetMinutesAt(tz, new Date(instant)) * 60000;
+  return new Date(instant);
 };
 
 // Business-local Y/M/D components for an instant.
@@ -103,18 +106,18 @@ const addLocalDays = (date, n, tz = businessTimezone) => {
 const workingWeekWindows = (now, tz = businessTimezone) => {
   const dow = localWeekday(now, tz); // 0=Sun … 6=Sat
   const sinceMonday = (dow + 6) % 7; // calendar days since the week's Monday
-  const monday = addLocalDays(now, -sinceMonday); // business-local midnight, Monday
+  const monday = addLocalDays(now, -sinceMonday, tz); // business-local midnight, Monday
   const days = [];
   for (let i = 0; i < 6; i += 1) {
-    const d = addLocalDays(monday, i);
+    const d = addLocalDays(monday, i, tz);
     days.push({ start: startOfDayInTz(d, tz), end: endOfDayInTz(d, tz) });
   }
   return {
     days,
     thisWeek: { start: days[0].start, end: days[5].end },
     lastWeek: {
-      start: startOfDayInTz(addLocalDays(monday, -7), tz),
-      end: endOfDayInTz(addLocalDays(monday, -2), tz),
+      start: startOfDayInTz(addLocalDays(monday, -7, tz), tz),
+      end: endOfDayInTz(addLocalDays(monday, -2, tz), tz),
     },
   };
 };
@@ -124,10 +127,10 @@ const workingWeekWindows = (now, tz = businessTimezone) => {
 // calendar month.
 const monthWindows = (now, tz = businessTimezone) => {
   const { d } = localYmd(now, tz);
-  const firstThisMonth = addLocalDays(now, -(d - 1)); // business-local 1st of the month
-  const lastDayLastMonth = addLocalDays(firstThisMonth, -1);
+  const firstThisMonth = addLocalDays(now, -(d - 1), tz); // business-local 1st of the month
+  const lastDayLastMonth = addLocalDays(firstThisMonth, -1, tz);
   const prev = localYmd(lastDayLastMonth, tz);
-  const firstLastMonth = addLocalDays(lastDayLastMonth, -(prev.d - 1));
+  const firstLastMonth = addLocalDays(lastDayLastMonth, -(prev.d - 1), tz);
   return {
     thisMonth: { start: startOfDayInTz(firstThisMonth, tz), end: endOfDayInTz(now, tz) },
     lastMonth: {

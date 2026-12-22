@@ -14,7 +14,7 @@ const workQueue = asyncHandler(async (req, res) => {
 });
 
 const callbacks = asyncHandler(async (req, res) => {
-  const data = await dashboardService.getCallbacks(req.user._id);
+  const data = await (req.role.code === 'counselor' ? require('../services/counselor.ops.service').getCallbacks(req.user._id) : dashboardService.getCallbacks(req.user._id));
   return success(res, data, 'Callbacks fetched');
 });
 
@@ -65,6 +65,7 @@ const assignedLeads = asyncHandler(async (req, res) => {
     intake,
     dropStatus,
     rnrMode,
+    bucket: String(req.query.bucket || '').trim() || null,
   });
   return success(res, data, 'Assigned leads fetched');
 });
@@ -80,14 +81,14 @@ const activity = asyncHandler(async (req, res) => {
 });
 
 const report = asyncHandler(async (req, res) => {
-  const data = await dashboardService.getReport(req.user._id);
+  const data = await dashboardService.getReport(req.user._id, { counselor: req.role.code === 'counselor' });
   return success(res, data, 'Agent report fetched');
 });
 
 const reportDrilldown = asyncHandler(async (req, res) => {
   const period = String(req.query.period || '').trim();
   const metric = String(req.query.metric || '').trim();
-  const data = await dashboardService.getReportDrilldown(req.user._id, period, metric);
+  const data = await dashboardService.getReportDrilldown(req.user._id, period, metric, { counselor: req.role.code === 'counselor' });
   return success(res, data, 'Report drilldown fetched');
 });
 

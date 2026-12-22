@@ -17,7 +17,7 @@ import { CountryLabel } from '../../utils/flag.jsx';
 
 const APPLICATION_STATUSES = [
   'Draft', 'Preparing', 'Documents Pending', 'Ready to Submit', 'Submitted',
-  'Under Review', 'Offer Received', 'Rejected', 'Withdrawn',
+  'Under Review', 'Offer Received', 'Rejected', 'Withdrawn', 'Deferred',
 ];
 
 const fmtDateTime = (iso) => {
@@ -43,6 +43,7 @@ const STATUS_TONE = {
   'Offer Received': 'success',
   Rejected: 'danger',
   Withdrawn: 'neutral',
+  Deferred: 'neutral',
 };
 
 const HEAD = ['Student', 'University', 'Status', 'Owner', 'Next Action', 'Updated'];

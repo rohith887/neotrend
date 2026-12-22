@@ -60,10 +60,11 @@ const TYPE_LABEL = {
   'logout-overridden': 'Logout',
   'break-exceeded': 'Break',
   'contact-viewed': 'Contact view',
+  'lead-assigned': 'New lead',
   info: 'Info',
 };
 const TYPE_TONE = {
-  'supervisor-mention': 'primary',
+  'supervisor-mention': 'primary', 'lead-assigned': 'success',
   'task-assigned': 'info', 'task-reassigned': 'info', 'task-overdue': 'warning', 'task-sla-breach': 'danger',
   'drop-request': 'warning', 'logout-blocked': 'warning', 'logout-overridden': 'neutral',
   'break-exceeded': 'warning', 'contact-viewed': 'neutral', info: 'neutral',

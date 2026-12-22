@@ -50,6 +50,7 @@ const taskSchema = new mongoose.Schema(
     // Phase 4 — optional link to the application this task supports
     // (e.g. preparation / document follow-up / university follow-up).
     application: { type: mongoose.Schema.Types.ObjectId, ref: 'Application', default: null, index: true },
+    sourceInteraction: { type: mongoose.Schema.Types.ObjectId, ref: 'Interaction', index: true },
 
     assignedTo:  { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     assignedBy:  { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

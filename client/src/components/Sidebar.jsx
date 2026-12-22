@@ -11,6 +11,7 @@ import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import FlightTakeoffIcon from '@mui/icons-material/FlightTakeoff';
 import RouteIcon from '@mui/icons-material/Route';
 import LinkIcon from '@mui/icons-material/Link';
+import SupportAgentIcon from '@mui/icons-material/SupportAgent';
 import PaymentIcon from '@mui/icons-material/Payment';
 import PeopleAltIcon from '@mui/icons-material/PeopleAlt';
 import PersonAddAlt1Icon from '@mui/icons-material/PersonAddAlt1';
@@ -33,6 +34,7 @@ const NAV_ITEMS = [
   { id: 'leads',               label: 'Leads',       icon: <FilterAltIcon sx={{ fontSize: 18 }} />,        to: '/leads' },
   { id: 'users',               label: 'Users',       icon: <PeopleAltIcon sx={{ fontSize: 18 }} />,        to: '/users' },
   { id: 'universities',        label: 'Universities', icon: <WorkspacePremiumIcon sx={{ fontSize: 18 }} />, to: '/universities' },
+  { id: 'manage-agents',       label: 'Manage Agents', icon: <SupportAgentIcon sx={{ fontSize: 18 }} />,      to: '/manage-agents' },
   { id: 'referrals',           label: 'Referrals',   icon: <LinkIcon sx={{ fontSize: 18 }} />,             to: '/referrals' },
   { type: 'divider', label: 'Monitoring', accordion: true, icon: <MonitorHeartIcon sx={{ fontSize: 18 }} /> },
   { id: 'alerts',              label: 'Alerts',       icon: <NotificationsIcon sx={{ fontSize: 18 }} />,    to: '/alerts' },

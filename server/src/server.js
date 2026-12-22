@@ -11,6 +11,8 @@ const start = async () => {
     console.log("Registered Models:");
 console.log(mongoose.modelNames());
     await ensureDefaultDispositions();
+    await require('./models/WorkflowOperation').init();
+    require('./services/workflowOperation.service').startWorker();
 
     // Outbound calls are placed by the agent's OWN browser softphone over WSS
     // (default), so no server-side PBX socket is opened at all. Set

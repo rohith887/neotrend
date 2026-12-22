@@ -2,10 +2,12 @@ import React, { useState, useEffect, useRef } from "react";
 import { ASSESSMENT_QUESTIONS, QUESTION_FIELDS } from "../../../shared/assessment/assessmentQuestions.js";
 import { ASSESSMENT_SECTIONS, FLEXIBILITY_FIELDS, normalizeLegacyAnswers, questionIssue } from '../assessmentProgress.js';
 import AssessmentReview from './AssessmentReview.jsx';
-import { Drawer } from '@mui/material';
-import { ArrowLeft, ArrowRight, CheckCircle2, HelpCircle, XCircle, Flag, Grid2X2, X, Check } from 'lucide-react';
+import ProfileConfirmation from './ProfileConfirmation.jsx';
+import AssessmentIntro from './AssessmentIntro.jsx';
+import AssessmentRoadmap from './AssessmentRoadmap.jsx';
+import { ArrowLeft, ArrowRight, Check, HelpCircle, XCircle, Flag, Route } from 'lucide-react';
 
-export const AssessmentFlow = ({ initialData, onComplete, onSaveProgress, onCancel, onSaveNow, initialStep = 0, initialReviewFlags = [], submitError = '', disabled = false }) => {
+export const AssessmentFlow = ({ initialData, onComplete, onSaveProgress, onCancel, onSaveNow, initialStep = 0, initialReviewFlags = [], submitError = '', disabled = false, initialView }) => {
     const [currentStepIndex, setCurrentStepIndex] = useState(Math.min(ASSESSMENT_QUESTIONS.length - 1, Math.max(0, initialStep || 0)));
     const [assessmentState, setAssessmentState] = useState(() => normalizeLegacyAnswers(initialData));
     const [formError, setFormError] = useState(null);
@@ -13,9 +15,17 @@ export const AssessmentFlow = ({ initialData, onComplete, onSaveProgress, onCanc
     const [editingFromReview, setEditingFromReview] = useState(false);
     const headingRef = useRef(null);
     const scrollRef = useRef(null);
-    const sectionNavRef = useRef(null);
+
     const [reviewFlags, setReviewFlags] = useState(initialReviewFlags || []);
-    const [paletteOpen, setPaletteOpen] = useState(false);
+    // intro (nothing answered yet) -> roadmap (primary navigation) -> questions / review.
+    // A resumed pause lands back on the question; any other open lands on the roadmap.
+    const [view, setView] = useState(() => {
+        if (initialView) return initialView;
+        const state = normalizeLegacyAnswers(initialData);
+        const answered = ASSESSMENT_QUESTIONS.filter(question => !questionIssue(question, state)).length;
+        return answered === 0 && !(initialStep > 0) ? 'intro' : 'roadmap';
+    });
+    const [justCompleted, setJustCompleted] = useState('');
     const [navigating, setNavigating] = useState(false);
     const totalSteps = ASSESSMENT_QUESTIONS.length;
     const currentQuestion = ASSESSMENT_QUESTIONS[currentStepIndex];
@@ -27,8 +37,8 @@ export const AssessmentFlow = ({ initialData, onComplete, onSaveProgress, onCanc
     useEffect(() => {
         headingRef.current?.focus({ preventScroll: true });
         scrollRef.current?.scrollTo({ top: 0, behavior: 'instant' });
-        sectionNavRef.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }, [currentStepIndex, reviewing]);
+
+    }, [currentStepIndex, reviewing, view]);
     // Helpers to update nested state
     const updateStudentInfo = (fields) => {
         setAssessmentState((prev) => ({
@@ -56,6 +66,8 @@ export const AssessmentFlow = ({ initialData, onComplete, onSaveProgress, onCanc
             setAssessmentState(nextAnswers);
         }
         const openReview = currentStepIndex === totalSteps - 1 || returnToReview === true;
+        const stage = ASSESSMENT_SECTIONS.find(section => currentStepIndex >= section.start && currentStepIndex < section.end);
+        const finishesStage = !openReview && currentStepIndex === stage.end - 1;
         if (openReview && !returnToReview) {
             const missing = ASSESSMENT_QUESTIONS.findIndex(question => questionIssue(question, nextAnswers));
             if (missing !== -1) {
@@ -69,6 +81,11 @@ export const AssessmentFlow = ({ initialData, onComplete, onSaveProgress, onCanc
             onSaveProgress(nextAnswers, currentStepIndex, reviewFlags);
             if (!await onSaveNow()) return;
             if (openReview) { setReviewing(true); setEditingFromReview(false); }
+            else if (finishesStage) {
+                // The last question of a stage returns to the roadmap, with the stage marked complete.
+                const complete = ASSESSMENT_QUESTIONS.slice(stage.start, stage.end).every(question => !questionIssue(question, nextAnswers));
+                setCurrentStepIndex(previous => previous + 1); setJustCompleted(complete ? stage.title : ''); setView('roadmap');
+            }
             else setCurrentStepIndex(previous => previous + 1);
         } finally { setNavigating(false); }
     };
@@ -86,83 +103,7 @@ export const AssessmentFlow = ({ initialData, onComplete, onSaveProgress, onCanc
         const q = currentQuestion;
         // COMPOUND 1: STUDENT INFO
         if (q.type === "compound-student-info") {
-            const s = assessmentState.studentInfo;
-            return (<div className="space-y-4 text-left">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="assessment-field-full-name" className="block text-xs font-bold text-slate-700 mb-1.5">
-                Full Name *
-              </label>
-              <input id="assessment-field-full-name" type="text" value={s.fullName} onChange={(e) => updateStudentInfo({ fullName: e.target.value })} placeholder="e.g. Rohan Sharma" className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition"/>
-            </div>
-
-            <div>
-              <label htmlFor="assessment-field-email-address" className="block text-xs font-bold text-slate-700 mb-1.5">
-                Email Address *
-              </label>
-              <input id="assessment-field-email-address" type="email" value={s.email} onChange={(e) => updateStudentInfo({ email: e.target.value })} placeholder="rohan@example.com" className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition"/>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label htmlFor="assessment-field-mobile-number" className="block text-xs font-bold text-slate-700 mb-1.5">
-                Mobile Number *
-              </label>
-              <input id="assessment-field-mobile-number" type="tel" value={s.mobile} onChange={(e) => updateStudentInfo({ mobile: e.target.value })} placeholder="+91 98765 43210" className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition"/>
-            </div>
-
-            <div>
-              <label htmlFor="assessment-field-current-city" className="block text-xs font-bold text-slate-700 mb-1.5">
-                Current City *
-              </label>
-              <input id="assessment-field-current-city" type="text" value={s.city} onChange={(e) => updateStudentInfo({ city: e.target.value })} placeholder="e.g. Pune, Mumbai, Hyderabad" className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition"/>
-            </div>
-
-            <div>
-              <label htmlFor="assessment-field-age" className="block text-xs font-bold text-slate-700 mb-1.5">
-                Age
-              </label>
-              <input id="assessment-field-age" type="number" value={s.age} onChange={(e) => updateStudentInfo({ age: e.target.value })} placeholder="e.g. 22" className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition"/>
-            </div>
-          </div>
-
-          <div className="pt-2">
-            <label className="block text-xs font-bold text-slate-700 mb-2">
-              Target International Degree *
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {["Master's", "Bachelor's", "MBA", "PhD", "Diploma", "Other"].map((deg) => (<button type="button" key={deg} onClick={() => updateStudentInfo({ targetDegree: deg })} className={`px-4 py-3 rounded-xl text-xs sm:text-sm font-semibold border text-left flex items-center justify-between transition-all ${s.targetDegree === deg
-                        ? "bg-indigo-50 border-indigo-600 text-indigo-700 shadow-sm ring-2 ring-indigo-100"
-                        : "bg-white border-slate-200 text-slate-700 hover:border-indigo-300 hover:bg-slate-50"}`}>
-                  <span>{deg}</span>
-                  {s.targetDegree === deg && <CheckCircle2 className="w-4 h-4 text-indigo-600"/>}
-                </button>))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-            <div>
-              <label htmlFor="assessment-field-current-highest-education-level" className="block text-xs font-bold text-slate-700 mb-1.5">
-                Current / Highest Education Level
-              </label>
-              <input id="assessment-field-current-highest-education-level" type="text" value={s.currentEducation} onChange={(e) => updateStudentInfo({ currentEducation: e.target.value })} placeholder="e.g. Final Year B.E. / B.Com / Working Professional" className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition"/>
-            </div>
-
-            <div>
-              <label htmlFor="assessment-field-intended-intake" className="block text-xs font-bold text-slate-700 mb-1.5">
-                Intended Intake
-              </label>
-              <select id="assessment-field-intended-intake" value={s.intendedIntake} onChange={(e) => updateStudentInfo({ intendedIntake: e.target.value })} className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-sm focus:outline-none focus:bg-white focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition">
-                <option value="">Select an option</option>
-                <option value="">Select intake</option>
-                {[new Date().getFullYear(), new Date().getFullYear() + 1, new Date().getFullYear() + 2].flatMap(year =>
-                    ["Spring", "Fall"].map(season => <option key={`${season} ${year}`} value={`${season} ${year}`}>{season} {year}</option>))}
-                <option value="Exploring for Future">Exploring for Future</option>
-              </select>
-            </div>
-          </div>
-        </div>);
+            return <ProfileConfirmation info={assessmentState.studentInfo} onChange={updateStudentInfo} showErrors={Boolean(formError)} />;
         }
         // COMPOUND 2: ACADEMIC PROFILE (CONDITIONAL)
         if (q.type === "compound-academic") {
@@ -758,8 +699,8 @@ export const AssessmentFlow = ({ initialData, onComplete, onSaveProgress, onCanc
     const busy = disabled || navigating;
     const goToQuestion = (index, fromReview = false) => {
         if (busy) return;
-        setEditingFromReview(fromReview); setReviewing(false); setFormError(null);
-        setCurrentStepIndex(index); setPaletteOpen(false);
+        setEditingFromReview(fromReview); setReviewing(false); setFormError(null); setJustCompleted('');
+        setCurrentStepIndex(index); setView('questions');
     };
     const toggleFlag = index => setReviewFlags(previous => previous.includes(index) ? previous.filter(step => step !== index) : [...previous, index].sort((a, b) => a - b));
     const openProgressReview = async () => {
@@ -767,7 +708,7 @@ export const AssessmentFlow = ({ initialData, onComplete, onSaveProgress, onCanc
         setNavigating(true);
         try {
             onSaveProgress(assessmentState, currentStepIndex, reviewFlags);
-            if (await onSaveNow()) { setReviewing(true); setEditingFromReview(false); setPaletteOpen(false); setFormError(null); }
+            if (await onSaveNow()) { setReviewing(true); setEditingFromReview(false); setFormError(null); setJustCompleted(''); setView('questions'); }
         } finally { setNavigating(false); }
     };
     const submitReviewedAnswers = () => {
@@ -780,32 +721,19 @@ export const AssessmentFlow = ({ initialData, onComplete, onSaveProgress, onCanc
         }
         onComplete(assessmentState);
     };
-    const palette = <nav className="assessment-question-nav" aria-label="Question navigation">
-      <div className="assessment-palette-heading"><h2>Question navigator</h2><span>{totalSteps} questions</span></div>
-      <div className="assessment-nav-legend">
-        <span><i data-state="answered"><Check size={10} /></i>Answered</span>
-        <span><i data-state="unanswered" />Unanswered</span>
-        <span><i data-state="current" />Current</span>
-        <span><i data-state="flagged"><Flag size={10} /></i>For review</span>
-      </div>
-      {ASSESSMENT_SECTIONS.map(section => <section className="assessment-palette-section" key={section.id}>
-        <h3>{section.tabTitle}<span>{answeredQuestions.slice(section.start, section.end).filter(Boolean).length}/{section.end - section.start}</span></h3>
-        <div className="assessment-question-grid">
-          {ASSESSMENT_QUESTIONS.slice(section.start, section.end).map((question, offset) => {
-            const index = section.start + offset;
-            const flagged = reviewFlags.includes(index);
-            return <button type="button" key={question.id} disabled={busy}
-              aria-label={'Go to question ' + (index + 1) + ': ' + question.title + ', ' + (answeredQuestions[index] ? 'answered' : 'unanswered') + (flagged ? ', marked for review' : '')}
-              aria-current={!reviewing && currentStepIndex === index ? 'step' : undefined}
-              data-answered={answeredQuestions[index]} data-flagged={flagged}
-              onClick={() => goToQuestion(index, reviewing)}>
-              {index + 1}{flagged ? <Flag size={9} aria-hidden="true" /> : answeredQuestions[index] ? <Check size={9} aria-hidden="true" /> : null}
-            </button>;
-          })}
-        </div>
-      </section>)}
-      <div className="assessment-palette-note">Answers save automatically. Review flags help you revisit a question.</div>
-    </nav>;
+    // Back to the roadmap: save first, but never trap the student on a failed save
+    // (the header shows the save error and autosave keeps retrying).
+    const openRoadmap = async () => {
+        if (busy) return;
+        setNavigating(true);
+        try { onSaveProgress(assessmentState, currentStepIndex, reviewFlags); await onSaveNow(); } finally { setNavigating(false); }
+        setReviewing(false); setFormError(null); setView('roadmap');
+    };
+    // "Continue" goes to the next unanswered question at or after the current one, else the first unanswered.
+    const continueIndex = (() => {
+        const after = answeredQuestions.findIndex((done, step) => !done && step >= currentStepIndex);
+        return after !== -1 ? after : answeredQuestions.findIndex(done => !done);
+    })();
     const hint = currentQuestion.id === 'q_decision_maker_and_success'
         ? 'Your counselor will review your responses and discuss the next steps with you.'
         : currentQuestion.id === 'q_flexibility_country_course'
@@ -813,32 +741,27 @@ export const AssessmentFlow = ({ initialData, onComplete, onSaveProgress, onCanc
             : currentQuestion.id === 'q_flexibility_switches'
                 ? 'Select only the options you are open to. You can also continue with none selected.'
                 : currentQuestion.microcopy;
+    const finishesSection = !reviewing && currentStepIndex === currentSection.end - 1 && currentStepIndex !== totalSteps - 1;
+    if (view === 'intro' || view === 'roadmap') {
+        return <div className="assessment-flow">
+          <div className="assessment-workspace-body">
+            <main className="assessment-main" ref={scrollRef} aria-label={view === 'intro' ? 'Assessment introduction' : 'Assessment roadmap'}>
+              {view === 'intro'
+                ? <AssessmentIntro studentName={assessmentState.studentInfo?.fullName} sections={ASSESSMENT_SECTIONS.length} questionCount={totalSteps} onBegin={() => setView('roadmap')} />
+                : <AssessmentRoadmap sections={ASSESSMENT_SECTIONS} answeredQuestions={answeredQuestions} reviewFlags={reviewFlags} currentStepIndex={currentStepIndex}
+                    studentName={assessmentState.studentInfo?.fullName} busy={busy} justCompleted={justCompleted} continueIndex={continueIndex}
+                    onStart={index => goToQuestion(index)} onOpenQuestion={index => goToQuestion(index)} onContinue={() => goToQuestion(continueIndex)} onReview={openProgressReview} />}
+            </main>
+          </div>
+        </div>;
+    }
     return <div className="assessment-flow">
-      <nav className="assessment-section-nav" ref={sectionNavRef} aria-label="Assessment sections">
-        {ASSESSMENT_SECTIONS.map((section, index) => {
-          const answered = answeredQuestions.slice(section.start, section.end).filter(Boolean).length;
-          const next = answeredQuestions.findIndex((done, step) => !done && step >= section.start && step < section.end);
-          return <button type="button" key={section.id} disabled={busy}
-            aria-current={!reviewing && index === currentSectionIndex ? 'step' : undefined}
-            aria-label={'Section ' + (index + 1) + ': ' + section.title + ', ' + answered + ' of ' + (section.end - section.start) + ' answered'}
-            onClick={() => goToQuestion(next < 0 ? section.start : next)}>
-            <strong>{section.tabTitle}</strong><span aria-hidden="true">·</span><small>{answered}/{section.end - section.start}</small>
-          </button>;
-        })}
-      </nav>
       <div className="assessment-workspace-progress">
-        <div className="assessment-step-heading"><strong>{reviewing ? 'Answer review' : 'Question ' + (currentStepIndex + 1) + ' of ' + totalSteps}</strong><span>{currentSection.tabTitle}</span></div>
-        <div className="assessment-progress-counts" aria-label="Assessment progress">
-          <span><b>{answeredCount}</b> answered</span><span><b>{totalSteps - answeredCount}</b> unanswered</span><span><Flag size={12} /><b>{reviewFlags.length}</b> flagged</span>
-        </div>
-        <div className="assessment-progress-actions">
-          {!reviewing && <button type="button" className="assessment-progress-review" disabled={busy} onClick={openProgressReview}>Review progress</button>}
-          <button type="button" className="assessment-palette-toggle" disabled={busy} onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" aria-expanded={paletteOpen}><Grid2X2 size={15} />Questions</button>
-        </div>
+        <div className="assessment-step-heading"><strong>{reviewing ? 'Answer review' : 'Question ' + (currentStepIndex + 1) + ' of ' + totalSteps}</strong><span aria-hidden="true">·</span><span>{reviewing ? 'Check your answers' : currentSection.tabTitle}</span></div>
+        <button type="button" className="assessment-sections-toggle" disabled={busy} onClick={openRoadmap}><Route size={15} />Roadmap<small>{answeredCount}/{totalSteps}</small></button>
         <div className="assessment-progress-track" role="progressbar" aria-label="Questions answered" aria-valuemin={0} aria-valuemax={totalSteps} aria-valuenow={answeredCount}><div style={{ width: progressPercent + '%' }} /></div>
       </div>
       <div className="assessment-workspace-body">
-        <aside className="assessment-palette-desktop">{palette}</aside>
         <main className="assessment-main" ref={scrollRef} aria-label={reviewing ? 'Review answers' : 'Assessment question'}>
           {reviewing ? <AssessmentReview answers={assessmentState} reviewFlags={reviewFlags}
             onEdit={index => goToQuestion(index, true)} onUnflag={toggleFlag} error={submitError} /> :
@@ -852,18 +775,13 @@ export const AssessmentFlow = ({ initialData, onComplete, onSaveProgress, onCanc
           </section>}
         </main>
       </div>
-      <Drawer anchor="right" open={paletteOpen && !disabled} onClose={() => setPaletteOpen(false)}
-        slotProps={{ paper: { className: 'assessment-palette-drawer', role: 'dialog', 'aria-label': 'Question navigator' } }}>
-        <div className="assessment-palette-drawer-close"><button type="button" onClick={() => setPaletteOpen(false)} aria-label="Close question navigator"><X size={18} /></button></div>
-        {palette}
-      </Drawer>
       <footer className="assessment-navigation" aria-label="Assessment actions">
         <button type="button" disabled={busy || !reviewing && currentStepIndex === 0} onClick={reviewing ? () => setReviewing(false) : handleBack} className="assessment-back"><ArrowLeft size={16} /><span>{reviewing ? 'Back to questions' : 'Back'}</span></button>
         {reviewing ? <span className="assessment-action-note">Check your answers before submitting.</span> :
           <button type="button" disabled={busy} aria-pressed={reviewFlags.includes(currentStepIndex)} className="assessment-review-flag" onClick={() => toggleFlag(currentStepIndex)}><Flag size={15} /><span>{reviewFlags.includes(currentStepIndex) ? 'Unmark review' : 'Mark for review'}</span></button>}
         <div className="assessment-next-actions">
           {!reviewing && editingFromReview && <button type="button" disabled={busy} className="assessment-back assessment-return-review" onClick={() => handleNext(true)}>Return to review</button>}
-          <button type="button" disabled={busy} onClick={reviewing ? submitReviewedAnswers : () => handleNext()} className="assessment-continue"><span>{navigating ? 'Saving…' : reviewing ? 'Submit assessment' : currentStepIndex === totalSteps - 1 ? 'Review answers' : 'Save & Next'}</span><ArrowRight size={16} /></button>
+          <button type="button" disabled={busy} onClick={reviewing ? submitReviewedAnswers : () => handleNext()} className="assessment-continue"><span>{navigating ? 'Saving…' : reviewing ? 'Submit assessment' : currentStepIndex === totalSteps - 1 ? 'Review answers' : finishesSection ? 'Finish section' : 'Save & Next'}</span><ArrowRight size={16} /></button>
         </div>
       </footer>
     </div>;

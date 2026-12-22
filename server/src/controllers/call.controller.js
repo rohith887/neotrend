@@ -30,9 +30,6 @@ const publicCall = (call) => ({
   interaction: call.interaction ? String(call.interaction) : null,
 });
 
-// Agents and Counselors both place real calls through this browser softphone
-// path (both carry the `lead:fetch` permission the routes already gate on).
-// Supervisors and other roles still cannot originate/end calls.
 const CALLER_ROLE_CODES = new Set(['agent', 'counselor']);
 const agentOnly = (req) => {
   const roleCode = String(req.role?.code || '').toLowerCase();
@@ -66,25 +63,7 @@ const logCallEvent = (req, { action, call, message, statusCode, metadata = null 
   });
 };
 
-/**
- * Start a call.
- *
- * Browser-originated flow (default, CALL_ORIGINATOR=browser):
- *   1. Persist the Call record FIRST — the REAL Mongo _id is the TASA call id.
- *   2. Return the browser dial string + the caller's own PJSIP endpoint. The
- *      agent's SIP.js softphone dials the student as a normal SIP INVITE; the
- *      PBX handles the leg exactly as it handles a desk-phone call.
- *   3. The browser reports the real lifecycle (ringing → answered → connected →
- *      terminal) to POST /calls/:callId/status, which is stored on the record.
- *      Nothing is simulated and the server never needs to reach the PBX.
- *
- * Legacy AMI flow (CALL_ORIGINATOR=ami):
- *   1. Persist the Call record FIRST.
- *   2. telephonyService.originateCall issues AMI `Originate`
- *      (Channel SIP/<agent ext>, Exten = student, Context gr-cloud-calling).
- *   3. If Originate fails, the record is marked `failed` and an honest error
- *      returns — an active call is NEVER left behind.
- */
+
 const startCall = asyncHandler(async (req, res) => {
   agentOnly(req);
 
@@ -93,12 +72,11 @@ const startCall = asyncHandler(async (req, res) => {
 
   const lead = await Lead.findById(leadId);
   if (!lead) throw new ApiError(404, 'Lead not found');
+  await require('../services/counselorAccess.service').assertForReq(req, lead._id);
   req.leadName = String(lead.studentName || '').trim();
 
   const isAssigned  = lead.assignedTo && String(lead.assignedTo) === agentId;
   const isFetchedBy = lead.fetchedBy && String(lead.fetchedBy) === agentId;
-  // A lead at the Counselor stage carries counselor ownership on
-  // `counselorAssigned`, separate from the agent's `assignedTo`/`fetchedBy`.
   const isCounselorAssigned = lead.counselorAssigned && String(lead.counselorAssigned) === agentId;
   if (!isAssigned && !isFetchedBy && !isCounselorAssigned) {
     throw new ApiError(403, 'Forbidden: you are not assigned to this lead');
@@ -123,9 +101,6 @@ const startCall = asyncHandler(async (req, res) => {
   }
 
   const agentNumber   = String(req.user.mobile || '').trim();
-  // Manual dial: an agent may type a number in the dialer pad for the loaded
-  // lead (e.g. a secondary / callback number). The lead lifecycle and Call
-  // record stay intact — only the dialed number is overridden.
   const manualNumber = String(req.body.manualNumber || '').trim();
   if (manualNumber && !/^[0-9+\-()*# .]{4,20}$/.test(manualNumber)) {
     throw new ApiError(422, 'That manual number is not valid — use digits, +, - or ( ).');
@@ -139,9 +114,6 @@ const startCall = asyncHandler(async (req, res) => {
   }
 
   const browserOrigination = telephonyService.isBrowserOrigination();
-
-  // Browser-originated calls need the CALLER's own provisioned PJSIP endpoint:
-  // the browser is what dials, so an unprovisioned agent cannot place a call.
   let callerPhone = null;
   let dialNumber = '';
   if (browserOrigination) {
@@ -163,8 +135,6 @@ const startCall = asyncHandler(async (req, res) => {
     dialNumber = telephonyService.buildBrowserDialNumber(studentNumber);
     if (!dialNumber) throw new ApiError(422, 'No dialable student number to call.');
   } else {
-    // The agent-leg endpoint: the agent's own PJSIP WebRTC extension when it is
-    // configured on their user, else the shared AMI_EXTENSION fallback.
     callerPhone = {
       extension: String(req.user.sipExtension || '').trim() || telephonyService.getAgentExtension(),
     };
@@ -189,9 +159,6 @@ const startCall = asyncHandler(async (req, res) => {
   }
 
   if (browserOrigination) {
-    // The record exists so the lifecycle the browser reports always has a real
-    // identity. If the browser never places the leg it reports `failed`, which
-    // closes the record — nothing is left blocking the next Start Call.
     logCallEvent(req, {
       action: 'CALL_STARTED',
       call,
@@ -256,18 +223,7 @@ const configStatus = asyncHandler(async (req, res) => {
   return success(res, telephonyService.getConfigStatus(), 'Telephony config status');
 });
 
-/**
- * Browser softphone configuration for the CALLING USER ONLY.
- *
- * Returns the WSS endpoint + the caller's own PJSIP extension/password so the
- * browser can REGISTER the agent leg over WebRTC. The password is the caller's
- * own device credential (per-agent or the shared AMI_EXTENSION fallback) and is
- * deliberately NOT bundled into the client build — it travels over the same
- * authenticated HTTPS session as every other API call.
- *
- * `enabled` is false when no WSS server is configured (the app then degrades
- * to the legacy AMI→desktop-softphone flow).
- */
+
 const sipConfig = asyncHandler(async (req, res) => {
   const caller = await User.findById(req.user._id).select('+sipPassword +sipUsername sipExtension sipDomain sipWssUrl sipProvisionStatus');
   const wssUrl = String(caller?.sipWssUrl || '').trim();
@@ -290,9 +246,6 @@ const sipConfig = asyncHandler(async (req, res) => {
     wss_url: wssUrl,
     extension,
     channelTech: config.telephony.ami.channelTech,
-    // Which side places the outbound leg. 'browser' (default) = this softphone
-    // dials the student; 'ami' = the server originates and the browser only
-    // answers. The client uses this to pick its start-call path.
     origination: config.telephony.originator,
   }, 'SIP configuration');
 });
@@ -304,15 +257,6 @@ const getStatus = asyncHandler(async (req, res) => {
 });
 
 
-/**
- * Browser-reported call lifecycle.
- *
- * For a browser-originated call the agent's softphone is the only party that
- * can see the SIP session, so it reports what it observes (ringing / answered /
- * connected / terminal outcome). Owner-only, forward-only and terminal-final —
- * the same guards the AMI event path uses, so a late or duplicate report can
- * never reopen or rewind a call.
- */
 const reportStatus = asyncHandler(async (req, res) => {
   agentOnly(req);
   const call = await callService.getOwnedCall(req.params.callId, req.user._id);
@@ -385,15 +329,6 @@ const endCall = asyncHandler(async (req, res) => {
   return success(res, publicCall(updated), 'Call ended');
 });
 
-/**
- * Shared for endCall + endActiveCall: close the leg at the gateway that owns it.
- *
- * Browser-originated call → the agent's softphone already sent the BYE on its
- * own SIP session, so there is nothing to do at a gateway: the record is simply
- * closed. AMI-originated call → the real AMI `Hangup` is issued against the
- * tracked channel; if Asterisk is unreachable the call is left live and an
- * honest error returns — an ended state is never fabricated.
- */
 const endCallAtGateway = async (req, call) => {
   if (call.provider === config.telephony.browserProvider) {
     console.log(`[call-diag] END browser-originated call=${call._id} — no gateway action needed`);

@@ -14,5 +14,7 @@ router.get('/:applicationId',          protect, controller.getApplication);
 router.patch('/:applicationId',        protect, applicationIdParam, validate, controller.updateApplication);
 router.post('/:applicationId/submit',  protect, applicationIdParam, validate, controller.submitApplication);
 router.post('/:applicationId/withdraw', protect, applicationIdParam, validate, controller.withdrawApplication);
+router.post('/:applicationId/defer',   protect, applicationIdParam, validate, controller.deferApplication);
+router.patch('/:applicationId/identity', protect, applicationIdParam, validate, controller.recordApplicationIdentity);
 
 module.exports = router;

@@ -171,6 +171,6 @@ export default function CounselorAssessments({ lead, onChanged }) {
       onAi={() => action(async () => { const { data } = await client.post(`/assessments/${report.assignment._id}/ai`); setReport(data.data); })}
       onRefresh={() => action(() => openReport(report.assignment))}
       onReview={() => action(async () => { await client.put(`/assessments/${report.assignment._id}/review`, { notes }); await openReport(report.assignment); })} />
-    {showDossier && report && <div className="assessment-ui"><CounsellorReportModal data={report.answers} result={report.result} onClose={() => setShowDossier(false)} /></div>}
+    {showDossier && report && <div className="assessment-ui"><CounsellorReportModal data={report.answers} result={report.result} reference={lead.referenceId} onClose={() => setShowDossier(false)} /></div>}
   </Box>;
 }

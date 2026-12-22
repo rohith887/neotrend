@@ -3,7 +3,8 @@ const asyncHandler = require('../utils/asyncHandler');
 const { success } = require('../utils/ApiResponse');
 
 const listDispositions = asyncHandler(async (req, res) => {
-  const data = await dispositionService.listDispositions();
+  const catalog = req.query.catalog || (String(req.role.code || req.role.name).toLowerCase() === 'agent' ? 'agent' : 'legacy');
+  const data = await dispositionService.listDispositions({ catalog });
   return success(res, data, 'Dispositions fetched');
 });
 

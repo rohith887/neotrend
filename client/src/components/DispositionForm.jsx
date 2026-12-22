@@ -519,7 +519,7 @@ const DispositionForm = forwardRef(function DispositionForm({
                     />
                   )}
                   <Typography variant="caption" sx={{ fontWeight: 600 }}>
-                    RNR {rnrLimits.usedToday} of {rnrLimits.maxPerDay} used in this 24 hours
+                    RNR {rnrLimits.usedToday} of {rnrLimits.maxPerDay} used today
                   </Typography>
                   <Box sx={{
                     ml: 'auto', height: 6, borderRadius: 3, width: 60,

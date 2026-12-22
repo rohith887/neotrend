@@ -35,6 +35,7 @@
  *                              the page), override `height`/`overflow` here.
  * children       ReactNode    The <DataTable> itself (full width/height)
  */
+import React from 'react';
 import { Alert, Box, Button, Typography } from '@mui/material';
 
 /* ── Tab button — the one saved-view tab treatment for list pages ── */
@@ -74,6 +75,42 @@ function TabButton({ label, count, active, onClick }) {
   );
 }
 
+/* ── Compact pill button — the `tabStyle="pill"` variant ── */
+function PillButton({ label, count, active, onClick }) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      sx={{
+        display: 'inline-flex', alignItems: 'center', gap: 0.625,
+        height: 28, px: 1.25,
+        border: 1, borderColor: active ? 'primary.main' : 'divider',
+        borderRadius: 999,
+        bgcolor: active ? 'primary.main' : 'background.paper',
+        color: active ? 'primary.contrastText' : 'text.secondary',
+        cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: active ? 700 : 500, lineHeight: 1,
+        whiteSpace: 'nowrap',
+        transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
+        '&:hover': { borderColor: 'primary.main', color: active ? 'primary.contrastText' : 'text.primary' },
+      }}
+    >
+      {label}
+      {count != null && (
+        <Box component="span" sx={{
+          minWidth: 18, px: 0.5, py: '1px', borderRadius: 999, textAlign: 'center',
+          fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums',
+          bgcolor: active ? 'rgba(255,255,255,0.22)' : 'action.hover',
+          color: active ? 'inherit' : 'text.secondary',
+        }}>
+          {count}
+        </Box>
+      )}
+    </Box>
+  );
+}
+
 export default function CrmListShell({
   title,
   subtitle,
@@ -81,6 +118,7 @@ export default function CrmListShell({
   tabs,
   activeTab,
   onTabChange,
+  tabStyle = 'pill',
   error,
   onRetry,
   bulkActions,
@@ -90,6 +128,7 @@ export default function CrmListShell({
 }) {
   const hasTabs    = Array.isArray(tabs) && tabs.length > 0;
   const hasBulk    = selection.length > 0 && bulkActions;
+  const pill       = tabStyle === 'pill';
 
   return (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', ...sx }}>
@@ -116,20 +155,18 @@ export default function CrmListShell({
         <Box sx={{
           flexShrink: 0,
           display: 'flex',
-          alignItems: 'flex-end',
-          gap: 0,
-          borderBottom: 1,
+          alignItems: pill ? 'center' : 'flex-end',
+          flexWrap: pill ? 'wrap' : 'nowrap',
+          gap: pill ? 0.75 : 0,
+          borderBottom: pill ? 0 : 1,
           borderColor: 'divider',
           mt: 1,
+          mb: pill ? 1 : 0,
         }}>
           {tabs.map((t) => (
-            <TabButton
-              key={t.key}
-              label={t.label}
-              count={t.count}
-              active={activeTab === t.key}
-              onClick={() => onTabChange?.(t.key)}
-            />
+            React.createElement(pill ? PillButton : TabButton, {
+              key: t.key, label: t.label, count: t.count, active: activeTab === t.key, onClick: () => onTabChange?.(t.key),
+            })
           ))}
         </Box>
       )}
@@ -176,8 +213,8 @@ export default function CrmListShell({
         border: 1,
         borderColor: 'divider',
         /* No top border when tabs are present (tab row already has a bottom border) */
-        borderTop: hasTabs ? 'none' : undefined,
-        borderRadius: hasTabs ? '0 0 6px 6px' : 1.5,
+        borderTop: hasTabs && !pill ? 'none' : undefined,
+        borderRadius: hasTabs && !pill ? '0 0 6px 6px' : 1.5,
         bgcolor: 'background.paper',
         overflow: 'hidden',
         mt: hasTabs ? 0 : 0,

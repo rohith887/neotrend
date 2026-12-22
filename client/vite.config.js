@@ -10,15 +10,12 @@ export default defineConfig({
 
   server: {
     port: 5155,
-    // Only set on the live server (e.g. VITE_HMR_HOST=lead.grstudyabroad.com); local dev uses Vite's default.
     hmr: process.env.VITE_HMR_HOST
       ? { protocol: 'wss', host: process.env.VITE_HMR_HOST, clientPort: 443 }
       : undefined,
-    // Comma-separated, e.g. VITE_ALLOWED_HOSTS=lead.example.com. Unset: Vite's default (localhost only).
     allowedHosts: process.env.VITE_ALLOWED_HOSTS
       ? process.env.VITE_ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean)
       : undefined,
-    // The dev server may only serve files from the client folder (/@fs/ outside it -> 403).
     fs: { allow: [CLIENT_ROOT] },
     proxy: {
       '/api': {

@@ -150,9 +150,10 @@ const ALL_COLUMNS_DEF = [
   { key: 'role',       label: 'Role',        defaultVisible: true  },
   { key: 'sipExtension', label: 'Extension',  defaultVisible: true  },
   { key: 'team',       label: 'Team / Queue', defaultVisible: true  },
+  { key: 'presence',   label: 'Online',      defaultVisible: true  },
   { key: 'status',     label: 'Status',      defaultVisible: true  },
   { key: 'callsToday', label: 'Calls today', defaultVisible: true  },
-  { key: 'lastLogin',  label: 'Last login',  defaultVisible: true  },
+  { key: 'lastLogin',  label: 'Last active', defaultVisible: true  },
 ];
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -500,7 +501,7 @@ export default function UserManagement() {
 
   /* ── Filter + search state ───────────────────────────────────── */
   const [search,  setSearch]  = useState('');
-  const [filters, setFilters] = useState({ team: 'all', role: 'all', status: 'all' });
+  const [filters, setFilters] = useState({ team: 'all', role: 'all', status: 'all', presence: 'all' });
 
   /* ── Columns state ──────────────────────────────────────────── */
   const [visibleCols,  setVisibleCols]  = useState(() => ALL_COLUMNS_DEF.filter((c) => c.defaultVisible).map((c) => c.key));
@@ -510,7 +511,7 @@ export default function UserManagement() {
     const [users, qs] = await Promise.all([fetchSupervisorUsers(), fetchSupervisorQueues()]);
     return { users, queues: qs };
   }, []);
-  const { data, loading, error, refetch } = useCachedFetch('supervisor-user-directory', fetcher, { staleTime: 60_000 });
+  const { data, loading, error, refetch } = useCachedFetch('supervisor-user-directory', fetcher, { staleTime: 15_000, refetchInterval: 30_000 });
   const { data: reportsData, loading: reportsLoading } = useCachedFetch('supervisor-reports-All', fetchSupervisorReports, { enabled: !!profileUser, staleTime: 60_000 });
   const { data: loginsData, loading: loginsLoading } = useCachedFetch(
     profileUser ? `supervisor-logins-${profileUser.id}` : null,
@@ -532,12 +533,16 @@ export default function UserManagement() {
     return { team: uniq('team'), role: uniq('role'), status: uniq('status') };
   }, [rows]);
 
+  const onlineCount = useMemo(() => rows.filter((u) => u.isOnline || u.isOnCall).length, [rows]);
+
   /* ── Filtered rows ──────────────────────────────────────────── */
   const visible = useMemo(() => {
     let list = rows;
     if (filters.team   !== 'all') list = list.filter((u) => u.team   === filters.team);
     if (filters.role   !== 'all') list = list.filter((u) => u.role   === filters.role);
     if (filters.status !== 'all') list = list.filter((u) => u.status === filters.status);
+    if (filters.presence === 'online') list = list.filter((u) => u.isOnline || u.isOnCall);
+    if (filters.presence === 'offline') list = list.filter((u) => !(u.isOnline || u.isOnCall));
     const q = search.trim().toLowerCase();
     if (q) list = list.filter((u) => `${u.name} ${u.email} ${u.role} ${u.team} ${u.queue}`.toLowerCase().includes(q));
     return list;
@@ -687,7 +692,7 @@ export default function UserManagement() {
   /* ── CSV export ─────────────────────────────────────────────── */
   const exportRows = (targetRows) => {
     const cols = ['name','email','role','sipExtension','team','queue','status','callsToday','lastLogin'];
-    const hdr  = 'Name,Email,Role,Extension,Team,Queue,Status,Calls Today,Last Login';
+    const hdr  = 'Name,Email,Role,Extension,Team,Queue,Status,Calls Today,Last Active';
     const body = targetRows.map((r) => cols.map((k) => `"${String(r[k] ?? '').replace(/"/g,'""')}"`).join(',')).join('\r\n');
     const blob = new Blob([`${hdr}\r\n${body}`], { type: 'text/csv;charset=utf-8;' });
     const url  = URL.createObjectURL(blob);
@@ -764,6 +769,22 @@ export default function UserManagement() {
       },
     },
     {
+      key: 'presence', label: 'Online', sortable: true, width: '11%',
+      accessor: (u) => (u.isOnCall ? 0 : u.availability === 'break' && u.isOnline ? 1 : u.isOnline ? 2 : 3),
+      render: (_v, u) => {
+        const state = u.isOnCall ? { label: 'On call', color: 'warning.main' }
+          : u.isOnline && u.availability === 'break' ? { label: 'On break', color: 'info.main' }
+          : u.isOnline ? { label: 'Online', color: 'success.main' }
+          : { label: 'Offline', color: 'text.disabled' };
+        return (
+          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontSize: 12.5, fontWeight: state.label === 'Offline' ? 400 : 600, color: state.label === 'Offline' ? 'text.secondary' : 'text.primary' }}>
+            <Box component="span" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: state.color, flexShrink: 0, ...(state.label !== 'Offline' && { boxShadow: '0 0 0 3px rgba(23,147,90,0.16)' }) }} />
+            {state.label}
+          </Box>
+        );
+      },
+    },
+    {
       key: 'status', label: 'Status', sortable: true, width: '12%',
       render: (v) => <StatusChip status={v} size="small" />,
     },
@@ -772,7 +793,7 @@ export default function UserManagement() {
       render: (v) => <Box sx={{ fontVariantNumeric: 'tabular-nums', fontSize: 13, fontWeight: 600, textAlign: 'right', color: v > 0 ? 'text.primary' : 'text.disabled' }}>{v ?? 0}</Box>,
     },
     {
-      key: 'lastLogin', label: 'Last login', sortable: true, width: '14%',
+      key: 'lastLogin', label: 'Last active', sortable: true, width: '14%',
       render: (v) => <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>{v || '—'}</Typography>,
     },
   ], [provisioningSip, provisionSip]);
@@ -797,6 +818,8 @@ export default function UserManagement() {
         options={[{ value: 'all', label: 'All Teams' },    ...filterOptions.team.map((t) => ({ value: t, label: t }))]}  sx={{ minWidth: 120 }} />
       <FilterSelect label="Role"   value={filters.role}   onChange={setFilter('role')}
         options={[{ value: 'all', label: 'All Roles' },    ...filterOptions.role.map((r) => ({ value: r, label: r }))]}  sx={{ minWidth: 110 }} />
+      <FilterSelect label="Presence" value={filters.presence} onChange={setFilter('presence')}
+        options={[{ value: 'all', label: 'Everyone' }, { value: 'online', label: `Online (${onlineCount})` }, { value: 'offline', label: 'Offline' }]} sx={{ minWidth: 120 }} />
       <FilterSelect label="Status" value={filters.status} onChange={setFilter('status')}
         options={[{ value: 'all', label: 'All Statuses' }, ...filterOptions.status.map((s) => ({ value: s, label: s }))]} sx={{ minWidth: 120 }} />
 

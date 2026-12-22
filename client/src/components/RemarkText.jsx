@@ -46,6 +46,15 @@ export function BulletsSwitch({ checked, onChange }) {
 const DEFAULT_TEXT_SX = { fontSize: 12, color: 'text.primary', lineHeight: 1.45, wordBreak: 'break-word' };
 const plain = (t) => t;
 
+// A section's sentences read as one paragraph, or two when it is long. Only joins the original sentences.
+const PARAGRAPH_SPLIT_AT = 5;
+const paragraphs = (sentences) => {
+  if (!sentences.length) return [];
+  if (sentences.length < PARAGRAPH_SPLIT_AT) return [sentences.join(' ')];
+  const mid = Math.ceil(sentences.length / 2);
+  return [sentences.slice(0, mid).join(' '), sentences.slice(mid).join(' ')];
+};
+
 /**
  * @param {string}   text          the remark, exactly as stored
  * @param {boolean}  bulletsOn     the panel switch
@@ -87,11 +96,11 @@ export default function RemarkText({ text, bulletsOn, renderInline = plain, text
                   {part.heading}
                 </Typography>
               )}
-              {part.bullets.length > 0 && (
-                <Box component="ul" sx={{ m: 0, pl: 2, ...sx, '& li': { py: 0.125 } }}>
-                  {part.bullets.map((b, j) => <li key={j}>{renderInline(b)}</li>)}
-                </Box>
-              )}
+              {paragraphs(part.bullets).map((p, j) => (
+                <Typography key={j} data-remark-paragraph sx={{ ...sx, mt: 0.5, lineHeight: 1.6 }}>
+                  {renderInline(p)}
+                </Typography>
+              ))}
             </Box>
           ))}
         </Box>

@@ -6,8 +6,9 @@ const ApiError = require('../utils/ApiError');
 const lifecycle   = require('./lifecycle.service');
 const { isRnrInteraction, isClosedForToday, isEscalated, getRnrCounts } = require('./rnr.service');
 const { startOfDayInTz, endOfDayInTz } = require('../utils/dateTime');
-const { NO_ANSWER_DISPOSITIONS, BUSY_DISPOSITIONS, CONVERSION_PRIORITIES } = require('../utils/callMetrics');
+const { notConnectedMatch, connectedMatch, qualifiedMatch, notConnectedExpression, NO_ANSWER_DISPOSITIONS, BUSY_DISPOSITIONS, P1_PRIORITIES } = require('../utils/callMetrics');
 const { activeLeadsFilter } = require('./leadDrop.service');
+const { isNotInterested } = require('../utils/agentLeadBucketRules');
 require('../models/LeadSource');
 require('../models/Country');
 require('../models/University');
@@ -60,6 +61,9 @@ const applyPopulate = (q) => {
  * calendar day and leaves today's queue; it returns on the next calendar day.
  */
 const isAssignedActionable = (lead, latest, now, agentId, rnrState = {}) => {
+  // Legacy statuses can still look callable after a rejection. Do not offer
+  // such a lead in either Ready to Call or the fetch path sharing this gate.
+  if (isNotInterested(lead, latest)) return false;
   // Never re-offer a lead another agent is currently working.
   if (lead.fetchedBy && String(lead.fetchedBy) !== String(agentId)) return false;
 
@@ -462,13 +466,13 @@ const workspaceStats = async (agentId) => {
 
   const [todayCalls, notConnected, busy, p1CreatedToday, avgResult] = await Promise.all([
     Interaction.countDocuments(todayFilter),
-    Interaction.countDocuments({ ...todayFilter, dispositionName: { $in: NO_ANSWER_DISPOSITIONS } }),
+    Interaction.countDocuments({ ...todayFilter, ...notConnectedMatch }),
     Interaction.countDocuments({ ...todayFilter, dispositionName: { $in: BUSY_DISPOSITIONS } }),
     Interaction.countDocuments({
       ...todayFilter,
       $or: [
-        { dispositionPriority: { $in: CONVERSION_PRIORITIES } },
-        { interestLevel: { $in: CONVERSION_PRIORITIES } },
+        { dispositionPriority: { $in: P1_PRIORITIES } },
+        { interestLevel: { $in: P1_PRIORITIES } },
       ],
     }),
     Interaction.aggregate([

@@ -3,12 +3,15 @@ const Interaction = require('../models/Interaction');
 const Activity = require('../models/Activity');
 const ApiError = require('../utils/ApiError');
 const config = require('../config');
+const { BUCKET_KEYS, getDashboardBuckets, readAssignedSnapshot } = require('./agentDashboardBuckets.service');
+const { isNotInterested, isOpen, isActive } = require('../utils/agentLeadBucketRules');
 const { workspaceStats, listReadyToCall } = require('./activity.service');
 const { getWorkQueue } = require('./workqueue.service');
-const { getAgentRnrSets, getRnrLeadIds } = require('./rnr.service');
+const { getRnrLeadIds } = require('./rnr.service');
 const { activeLeadsFilter } = require('./leadDrop.service');
 const { startOfDayNDaysAgoInTz, startOfDayInTz, endOfDayInTz, dateKeyInTz, addLocalDays, workingWeekWindows, monthWindows } = require('../utils/dateTime');
-const { NO_ANSWER_DISPOSITIONS, BUSY_DISPOSITIONS, CONVERSION_PRIORITIES, QUALIFY_EXCLUDED } = require('../utils/callMetrics');
+const { countManualP1, listManualP1 } = require('../utils/manualP1');
+const { notConnectedMatch, connectedMatch, qualifiedMatch, notConnectedExpression, NO_ANSWER_DISPOSITIONS, BUSY_DISPOSITIONS, P1_PRIORITIES, QUALIFY_EXCLUDED } = require('../utils/callMetrics');
 
 /**
  * AGENT DASHBOARD SERVICE
@@ -68,21 +71,10 @@ const WORK_QUEUE_GROUPS = [
 
 const PRIORITY_VALUES = new Set(['P1', 'P2', 'P3']);
 
-// Statuses that take a lead out of the agent's active workload. The "Total
-// Assigned Leads" KPI and the `active` lead group exclude these.
-const TERMINAL_STATUSES = ['submitted', 'lost', 'callback-completed'];
-
-// Lead-list filters keyed by the KPI "group" a dashboard shortcut maps to.
-// Mirrors the summary KPI definitions so a count and its list can never
-// disagree.
-const LEAD_GROUP_FILTERS = {
-  active: { status: { $nin: TERMINAL_STATUSES } },
-  readyToCall: { status: { $in: ['new', 'assigned'] } },
-  qualified: { status: { $in: ['in-progress', 'callback', 'follow-up'] } },
-  registrationReady: {
-    status: { $in: ['completed', 'documents-pending', 'offer-received', 'visa-process'] },
-  },
-  callbacks: { status: 'callback' },
+// Legacy group endpoints resolve the same populations as KPI drawers.
+const GROUP_BUCKETS = {
+  active: 'totalAssignedLeads', readyToCall: 'readyToCall', qualified: 'qualifiedLeads',
+  registrationReady: 'readyForRegistration', callbacks: 'pendingCallbacks', p1: 'p1Leads',
 };
 
 const toKey = (d) => dateKeyInTz(d);
@@ -99,7 +91,7 @@ const mapAgentLead = (l) => {
     email: l.email || '',
     country: l.countryPreferred?.name || null,
     intake: l.intake || '',
-    status: STATUS_DISPLAY[l.status] || l.status,
+    status: isNotInterested(l) ? 'Not Interested' : STATUS_DISPLAY[l.status] || l.status,
     rawStatus: l.status,
     priority,
     assignedAt: l.assignedAt ? l.assignedAt.toISOString() : null,
@@ -121,7 +113,7 @@ const mapAssignedLead = (l) => {
     email: l.email || '',
     country: l._countryName || null,
     intake: l.intake || '',
-    status: STATUS_DISPLAY[l.status] || l.status,
+    status: isNotInterested({ ...l, _disposition: disp }) ? 'Not Interested' : STATUS_DISPLAY[l.status] || l.status,
     rawStatus: l.status,
     priority: l._priority || null,
     assignedAt: l.assignedAt ? l.assignedAt.toISOString() : null,
@@ -154,95 +146,30 @@ const mapReadyLead = (l) => ({
  * (calls made, connected, talk time) belong to the Call Workspace strip, so
  * they are intentionally not repeated here.
  *
- * totalAssignedLeads counts EVERY lead currently assigned to the agent,
- * regardless of status — the "Assigned Leads" work-queue drawer behind the
- * KPI is the single source of truth for the full workload.
+ * totalAssignedLeads preserves ownership visibility regardless of lifecycle,
+ * excluding dropped/pending-drop leads. Each KPI and its drawer use the same
+ * named bucket; raw status alone never establishes registration readiness.
  *
  * rnrLeads / notReachableLeads / rnr6PlusLeads are three deliberately DIFFERENT
  * buckets, all resolved from rnr.service so the KPI number and the drawer list
  * behind it can never disagree:
- *   rnrLeads           → live RNR queue: latest disposition is EXACTLY RNR and
- *                        today's RNR allowance is not yet used up (3/day).
+ *   rnrLeads           → RNR KPI: the agent's leads with >= 6 LIFETIME RNR
+ *                        attempts made BY THIS AGENT. Same rule and same bucket
+ *                        as rnr6PlusLeads — a lead never earns the RNR KPI from
+ *                        1–5 RNRs, from another agent's RNRs, or from a
+ *                        "latest disposition is RNR" status.
  *   notReachableLeads  → live Not Reachable queue: latest disposition is EXACTLY
  *                        "Switched Off / Not Reachable", with its own independent
  *                        daily allowance. Disjoint from rnrLeads.
  *   rnr6PlusLeads      → lifetime escalation bucket (lifetime total RNR attempts
- *                        >= 6), regardless of current status or disposition.
- *                        Feeds neither current queue.
+ *                        by this agent >= 6), regardless of current status or
+ *                        disposition. Feeds neither current queue.
  */
 const getSummary = async (agentId) => {
-  const [queue, totalAssignedLeads, readyToCall, qualifiedLeads, readyForRegistration, p1Count, droppedLeads, rnrSets] =
-    await Promise.all([
-      getWorkQueue(agentId),
-      // Total assigned = the agent's active workload. Dropped leads are
-      // counted separately.
-      Lead.countDocuments({ assignedTo: agentId, ...activeLeadsFilter() }),
-      // Ready-to-call = the agent's actionable leads per the existing
-      // call-queue rules (activity.service.listReadyToCall → isAssignedActionable):
-      // the agent's own 'new'/'assigned'/'callback' leads that are not locked
-      // by another agent, whose callback is due (or retry window elapsed).
-      // Kept in lock-step with the "Ready to Call" list so the KPI always
-      // equals the list length. The shared unassigned fresh pool is NOT part
-      // of this count — fresh leads are only ever claimed via the FIFO
-      // Fetch Call path.
-      listReadyToCall(agentId, 10000).then((leads) => leads.length),
-      Lead.countDocuments({
-        assignedTo: agentId,
-        status: { $in: ['in-progress', 'callback', 'follow-up'] },
-        ...activeLeadsFilter(),
-      }),
-      Lead.countDocuments({
-        assignedTo: agentId,
-        status: { $in: ['completed', 'documents-pending', 'offer-received', 'visa-process'] },
-        ...activeLeadsFilter(),
-      }),
-      // Hot (P1) leads: P1 from the current disposition OR a manual P1
-      // interest-level tag, excluding terminal statuses.
-      Lead.aggregate([
-        { $match: { assignedTo: agentId, status: { $nin: TERMINAL_STATUSES }, ...activeLeadsFilter() } },
-        {
-          $lookup: {
-            from: 'dispositions',
-            localField: 'currentDisposition',
-            foreignField: '_id',
-            as: '_disp',
-          },
-        },
-        {
-          $addFields: {
-            _dispPriority: { $arrayElemAt: ['$_disp.priority', 0] },
-          },
-        },
-        {
-          $match: {
-            $or: [{ _dispPriority: 'P1' }, { interestLevel: 'P1' }],
-          },
-        },
-        { $count: 'n' },
-      ]),
-      // Dropped leads = leads marked via the Drop Lead disposition. Counted
-      // with the EXACT condition the Assigned Leads drawer applies for its
-      // "Dropped" filter (dropStatus === 'dropped') so the KPI and the drawer
-      // results can never disagree.
-      Lead.countDocuments({ assignedTo: agentId, dropStatus: 'dropped' }),
-      // All three RNR-family KPI buckets come from the SAME rnr.service resolver
-      // the Assigned Leads drawer uses for its `rnr=current` /
-      // `rnr=not-reachable` / `rnr=escalated` filters — count === list length,
-      // always. `current` and `notReachable` are disjoint queues.
-      getAgentRnrSets(agentId),
-    ]);
-
+  const buckets = await getDashboardBuckets(agentId);
   return {
-    totalAssignedLeads,
-    readyToCall,
-    pendingCallbacks: queue.pendingCount,
-    p1Leads: p1Count[0]?.n ?? 0,
-    qualifiedLeads,
-    readyForRegistration,
-    droppedLeads,
-    rnrLeads: rnrSets.current.length,
-    notReachableLeads: rnrSets.notReachable.length,
-    rnr6PlusLeads: rnrSets.escalated.length,
+    ...Object.fromEntries(Object.entries(buckets).map(([key, ids]) => [key, ids.length])),
+    rnr6PlusLeads: buckets.rnrLeads.length,
     updatedAt: new Date().toISOString(),
   };
 };
@@ -253,27 +180,30 @@ const getSummary = async (agentId) => {
  * the current disposition/interest priority.
  */
 const getWorkQueueCounts = async (agentId) => {
-  const [leads, stats] = await Promise.all([
-    Lead.find({ assignedTo: agentId, ...activeLeadsFilter() })
-      .populate('currentDisposition', 'name label priority color')
-      .lean(),
+  const [leads, stats, buckets] = await Promise.all([
+    readAssignedSnapshot(agentId).then(leads => leads.filter(isActive)),
     workspaceStats(agentId),
+    getDashboardBuckets(agentId),
   ]);
 
   const startOfToday = startOfDayInTz(new Date());
 
   const groups = WORK_QUEUE_GROUPS.map((g) => {
+    const bucket = { qualified: 'qualifiedLeads', registrationReady: 'readyForRegistration', p1Ready: 'p1Leads' }[g.key];
+    if (bucket) return { key: g.key, label: g.label, icon: g.icon, count: buckets[bucket].length };
     let count = 0;
     for (const l of leads) {
-      const dispPriority = l.currentDisposition?.priority || null;
+      const dispPriority = l._disposition?.priority || null;
       if (g.priority === 'P1') {
         if (dispPriority === 'P1' || l.interestLevel === 'P1') count += 1;
         continue;
       }
       if (g.priority === 'any') {
+        if (!isOpen(l)) continue;
         if (PRIORITY_VALUES.has(dispPriority) || PRIORITY_VALUES.has(l.interestLevel)) count += 1;
         continue;
       }
+      if (g.key !== 'completedToday' && isNotInterested(l)) continue;
       if (!g.statuses.includes(l.status)) continue;
       if (g.today && !(l.lastCallAt && l.lastCallAt >= startOfToday)) continue;
       count += 1;
@@ -471,35 +401,15 @@ const getNextAction = async (agentId) => {
  */
 const getMyLeads = async (agentId, { limit = 10, group } = {}) => {
   const query = { assignedTo: agentId, ...activeLeadsFilter() };
-  let byPriority = false;
-
   if (group) {
-    if (group === 'p1') {
-      query.status = { $nin: TERMINAL_STATUSES };
-      byPriority = true;
-    } else {
-      const filter = LEAD_GROUP_FILTERS[group];
-      if (!filter) throw new ApiError(400, `Unknown lead group: ${group}`);
-      Object.assign(query, filter);
-    }
+    const bucket = GROUP_BUCKETS[group];
+    if (!bucket) throw new ApiError(400, `Unknown lead group: ${group}`);
+    query._id = { $in: (await getDashboardBuckets(agentId))[bucket] };
   }
-
-  const fetchLimit = group ? (byPriority ? 200 : 50) : limit;
-
-  let leads = await Lead.find(query)
-    .sort({ assignedAt: -1, createdAt: -1 })
-    .limit(fetchLimit)
-    .populate('countryPreferred', 'name code')
-    .populate('currentDisposition', 'name label priority color')
-    .lean();
-
-  if (byPriority) {
-    leads = leads.filter(
-      (l) => l.currentDisposition?.priority === 'P1' || l.interestLevel === 'P1'
-    );
-  }
-
-  return leads.slice(0, 50).map(mapAgentLead);
+  const leads = await Lead.find(query).sort({ assignedAt: -1, createdAt: -1 })
+    .limit(group ? 50 : limit).populate('countryPreferred', 'name code')
+    .populate('currentDisposition', 'name label priority color').lean();
+  return leads.map(mapAgentLead);
 };
 
 /**
@@ -534,9 +444,13 @@ const getAssignedLeads = async (agentId, {
   intake = null,
   dropStatus = null,
   rnrMode = null,
+  bucket = null,
 } = {}) => {
   const base = { assignedTo: agentId };
-
+  if (bucket) {
+    if (!BUCKET_KEYS.has(bucket)) throw new ApiError(400, `Unknown dashboard bucket: ${bucket}`);
+    base._id = { $in: (await getDashboardBuckets(agentId))[bucket] };
+  }
   const filters = { ...base };
   if (Array.isArray(statuses) && statuses.length) {
     // "Callback" is defined by a pending scheduled callback (latest
@@ -554,7 +468,7 @@ const getAssignedLeads = async (agentId, {
     const conds = [];
     if (raw.length) conds.push({ status: { $in: raw } });
     if (wantsCallback) conds.push({ _id: { $in: callbackIds } });
-    if (conds.length) filters.$and = [{ $or: conds }];
+    if (conds.length) (filters.$and ||= []).push({ $or: conds });
   }
   if (intake) filters.intake = String(intake).trim();
   if (country) filters._countryName = String(country).trim();
@@ -609,7 +523,7 @@ const getAssignedLeads = async (agentId, {
       $facet: {
         rows: [
           { $match: filters },
-          { $sort: { assignedAt: -1, createdAt: -1 } },
+          { $sort: { assignedAt: -1, createdAt: -1, _id: -1 } },
           { $skip: skip },
           { $limit: limit },
         ],
@@ -743,7 +657,8 @@ const getActivity = async (agentId, limit = 20) => {
  * window). All windows are computed in the business timezone, so exact
  * 00:00:00 → 23:59:59.999 boundaries land on the right days.
  */
-const getReport = async (agentId) => {
+const getReport = async (agentId, { counselor = false } = {}) => {
+  const counselorLeadIds = counselor ? await require('./counselorAccess.service').ids(agentId, { history: true }) : null;
   // ── Canonical period windows (business timezone) ───────────────
   const now = new Date();
   const ww = workingWeekWindows(now, config.businessTimezone);
@@ -784,7 +699,7 @@ const getReport = async (agentId) => {
         _id: null,
         calls: { $sum: 1 },
         notConnected: {
-          $sum: { $cond: [{ $in: ['$dispositionName', NO_ANSWER_DISPOSITIONS] }, 1, 0] },
+          $sum: { $cond: [notConnectedExpression, 1, 0] },
         },
         busy: {
           $sum: { $cond: [{ $in: ['$dispositionName', BUSY_DISPOSITIONS] }, 1, 0] },
@@ -793,8 +708,8 @@ const getReport = async (agentId) => {
           $sum: {
             $cond: [
               { $or: [
-                { $in: ['$dispositionPriority', CONVERSION_PRIORITIES] },
-                { $in: ['$interestLevel', CONVERSION_PRIORITIES] },
+                { $in: ['$dispositionPriority', P1_PRIORITIES] },
+                { $in: ['$interestLevel', P1_PRIORITIES] },
               ] },
               1, 0,
             ],
@@ -810,21 +725,21 @@ const getReport = async (agentId) => {
   // same Interaction rows as calls/connected so the table can never disagree
   // with itself.
   const qualifiedPipeline = (match) => [
-    { $match: { ...match, dispositionName: { $nin: QUALIFY_EXCLUDED } } },
+    { $match: { ...match, ...qualifiedMatch } },
     { $group: { _id: '$lead' } },
   ];
 
   const [summary, byDisposition, daysAgg, periodsAgg] = await Promise.all([
-    getSummary(agentId),
+    counselor ? require('./counselor.ops.service').getReportSummary(agentId) : getSummary(agentId),
     Interaction.aggregate([
-      { $match: { agent: agentId } },
+      { $match: { agent: agentId, ...(counselor ? { lead: { $in: counselorLeadIds } } : {}) } },
       { $group: { _id: '$dispositionName', count: { $sum: 1 } } },
       { $sort: { count: -1 } },
     ]),
     (() => {
       const since = startOfDayNDaysAgoInTz(6);
       return Interaction.aggregate([
-        { $match: { agent: agentId, calledAt: { $gte: since } } },
+        { $match: { agent: agentId, ...(counselor ? { lead: { $in: counselorLeadIds } } : {}), calledAt: { $gte: since } } },
         {
           $group: {
             _id: {
@@ -838,7 +753,7 @@ const getReport = async (agentId) => {
             notConnected: {
               $sum: {
                 $cond: [
-                  { $in: ['$dispositionName', NO_ANSWER_DISPOSITIONS] },
+                  notConnectedExpression,
                   1, 0,
                 ],
               },
@@ -855,8 +770,8 @@ const getReport = async (agentId) => {
               $sum: {
                 $cond: [
                   { $or: [
-                    { $in: ['$dispositionPriority', CONVERSION_PRIORITIES] },
-                    { $in: ['$interestLevel', CONVERSION_PRIORITIES] },
+                    { $in: ['$dispositionPriority', P1_PRIORITIES] },
+                    { $in: ['$interestLevel', P1_PRIORITIES] },
                   ] },
                   1, 0,
                 ],
@@ -878,7 +793,7 @@ const getReport = async (agentId) => {
       // pipelines spanning earlier dates aren't starved by the facet guard.
       const oldestStart = Object.values(windows).reduce((m, w) => (w.start < m ? w.start : m), windows.lastWeek.start);
       return Interaction.aggregate([
-        { $match: { agent: agentId, calledAt: { $gte: oldestStart } } },
+        { $match: { agent: agentId, ...(counselor ? { lead: { $in: counselorLeadIds } } : {}), calledAt: { $gte: oldestStart } } },
         { $facet: facet },
       ]);
     })(),
@@ -904,6 +819,8 @@ const getReport = async (agentId) => {
 
   const periods = {};
   const facetResult = periodsAgg[0] || {};
+  // Leads this agent flagged P1 by hand count as P1 created too (counselors have no such action).
+  const manualP1 = counselor ? {} : await countManualP1(windows, [agentId]);
   for (const key of Object.keys(windows)) {
     const rec = facetResult[key]?.[0] || {};
     const calls = rec.calls || 0;
@@ -912,7 +829,7 @@ const getReport = async (agentId) => {
     periods[key] = {
       calls,
       connected: Math.max(0, calls - notConnected - busy),
-      p1: rec.p1 || 0,
+      p1: (rec.p1 || 0) + (manualP1[key] || 0),
       qualified: (facetResult[`${key}Qualified`] || []).length,
       avgTalkTimeSec: Math.round(rec.talkSec ?? 0),
     };
@@ -958,22 +875,23 @@ const resolvePeriodWindow = (periodKey, now = new Date(), tz = config.businessTi
  * SAME predicates as getReport's aggregation (utils/callMetrics) — a
  * drilldown list can never disagree with the cell it drilled into.
  */
-const getReportDrilldown = async (agentId, period, metric) => {
+const getReportDrilldown = async (agentId, period, metric, { counselor = false } = {}) => {
   if (!DRILLDOWN_PERIOD_KEYS.includes(period)) throw new ApiError(422, 'Invalid period');
   if (!DRILLDOWN_METRICS.includes(metric)) throw new ApiError(422, 'Invalid metric');
 
   const window = resolvePeriodWindow(period);
-  const match = { agent: agentId, calledAt: { $gte: window.start, $lte: window.end } };
+  const counselorLeadIds = counselor ? await require('./counselorAccess.service').ids(agentId, { history: true }) : null;
+  const match = { agent: agentId, ...(counselor ? { lead: { $in: counselorLeadIds } } : {}), calledAt: { $gte: window.start, $lte: window.end } };
 
   if (metric === 'connected') {
-    match.dispositionName = { $nin: [...NO_ANSWER_DISPOSITIONS, ...BUSY_DISPOSITIONS] };
+    Object.assign(match, connectedMatch);
   } else if (metric === 'p1') {
     match.$or = [
-      { dispositionPriority: { $in: CONVERSION_PRIORITIES } },
-      { interestLevel: { $in: CONVERSION_PRIORITIES } },
+      { dispositionPriority: { $in: P1_PRIORITIES } },
+      { interestLevel: { $in: P1_PRIORITIES } },
     ];
   } else if (metric === 'qualified') {
-    match.dispositionName = { $nin: QUALIFY_EXCLUDED };
+    Object.assign(match, qualifiedMatch);
   }
 
   let rows;
@@ -996,7 +914,15 @@ const getReportDrilldown = async (agentId, period, metric) => {
   const leads = await Lead.find({ _id: { $in: leadIds } }).select('studentName referenceId mobile').lean();
   const leadById = Object.fromEntries(leads.map((l) => [String(l._id), l]));
 
-  return rows.map((r) => {
+  const manualRows = metric === 'p1' && !counselor
+    ? (await listManualP1(window, agentId)).map((l) => ({
+        interactionId: `p1-${l._id}`, leadId: String(l._id), studentName: l.studentName || null,
+        referenceId: l.referenceId || null, mobile: l.mobile || null, calledAt: l.p1MovedAt,
+        dispositionName: 'Moved to P1', durationSec: 0,
+      }))
+    : [];
+
+  return [...manualRows, ...rows.map((r) => {
     const lead = leadById[String(r.lead)] || {};
     return {
       interactionId: String(r._id),
@@ -1008,7 +934,7 @@ const getReportDrilldown = async (agentId, period, metric) => {
       dispositionName: r.dispositionName || null,
       durationSec: r.durationSec || 0,
     };
-  });
+  })].sort((a, b) => new Date(b.calledAt) - new Date(a.calledAt));
 };
 
 module.exports = {

@@ -1,8 +1,11 @@
+const operations = require('../services/workflowOperation.service');
 const Payment = require('../models/Payment');
 const Lead = require('../models/Lead');
 const asyncHandler = require('../utils/asyncHandler');
 const ApiError = require('../utils/ApiError');
 const { success } = require('../utils/ApiResponse');
+
+const paymentSnapshot = doc => Object.fromEntries(['paymentType', 'amount', 'currency', 'status', 'dueDate', 'paidDate'].filter(k => doc[k] !== undefined).map(k => [k, doc[k]]));
 
 const PAYMENT_TYPES  = ['Registration Fee', 'Application Fee', 'Other Fee'];
 const PAYMENT_STATUSES = ['pending', 'link-sent', 'partially-paid', 'paid', 'failed', 'refunded'];
@@ -24,6 +27,13 @@ async function allowedLeadIds(req) {
     const leads = await Lead.find({}, '_id').lean();
     return leads.map((l) => l._id);
   }
+  if (isCounselor(req)) {
+    const access = require('../services/counselorAccess.service');
+    // Keep the existing shared, read-only discovery scope. Writes depend on
+    // processing assignment, never the temporary communication lease.
+    return req.method === 'GET' ? access.ids(req.user._id, { history: req.query.scope === 'history' })
+      : access.processingIds(req.user._id);
+  }
   const leads = await Lead.find({ assignedTo: req.user._id }, '_id').lean();
   return leads.map((l) => l._id);
 }
@@ -32,6 +42,8 @@ async function allowedLeadIds(req) {
 
 const listPayments = asyncHandler(async (req, res) => {
   const leadIds = await allowedLeadIds(req);
+  const studentId = req.query.leadId ? require('../services/counselorAccess.service').validId(req.query.leadId) : null;
+  if (studentId && !leadIds.some(id => String(id) === String(studentId))) throw new ApiError(403, 'Forbidden: you do not have access to this student');
   if (leadIds.length === 0) {
     return success(res, { payments: [], total: 0, page: 1, pages: 1 }, 'Payments fetched');
   }
@@ -45,7 +57,7 @@ const listPayments = asyncHandler(async (req, res) => {
     sort = '-createdAt',
   } = req.query;
 
-  const filter = { lead: { $in: leadIds } };
+  const filter = { lead: studentId || { $in: leadIds } };
 
   if (status) {
     filter.status = status;
@@ -157,7 +169,8 @@ const getPayment = asyncHandler(async (req, res) => {
     .lean();
   if (!payment) throw new ApiError(404, 'Payment not found');
 
-  const leadIds = await allowedLeadIds(req);
+  if (isCounselor(req)) await require('../services/counselorAccess.service').assertForReq(req, payment.lead, { active: false, processing: true });
+  const leadIds = isCounselor(req) ? [payment.lead] : await allowedLeadIds(req);
   if (!leadIds.some((id) => String(id) === String(payment.lead))) {
     throw new ApiError(403, 'Forbidden: you do not have access to this payment');
   }
@@ -186,7 +199,11 @@ const createPayment = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Forbidden: you are not assigned to this student');
   }
 
-  const payment = await Payment.create({
+  const payload = { leadId, paymentType, amount, currency, dueDate, remarks };
+  const result = await operations.run({ actor: req.user._id, key: operations.keyFrom(req),
+    scope: `payment:create:${lead._id}`, payload, model: 'Payment', lead: lead._id, action: 'created',
+    prepare: async id => {
+      const payment = new Payment({ _id: id,
     lead: lead._id,
     studentName: lead.studentName,
     referenceId: lead.referenceId,
@@ -199,7 +216,10 @@ const createPayment = asyncHandler(async (req, res) => {
     createdBy: req.user._id,
   });
 
-  return success(res, { payment: payment.toObject() }, 'Payment created', 201);
+      return { doc: payment, effects: { after: paymentSnapshot(payment), changedFields: Object.keys(payload).filter(k => payload[k] !== undefined) } };
+    } });
+  const payment = await Payment.findById(result.id).lean();
+  return success(res, { payment, propagation: result.propagation }, result.propagation.status === 'pending' ? 'Payment saved; audit pending' : 'Payment created', result.propagation.status === 'pending' ? 202 : 201);
 });
 
 /* ── PATCH /api/payments/:id — update a payment record ───────────────── */
@@ -225,30 +245,25 @@ const updatePayment = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Forbidden: you do not have access to this payment');
   }
 
-  const body = req.body ?? {};
-  for (const field of PAYMENT_UPDATE_FIELDS) {
-    if (body[field] !== undefined) {
-      payment[field] = body[field];
-    }
-  }
-
-  // Auto-set paidDate when status changes to 'paid'
-  if (body.status === 'paid' && !payment.paidDate) {
-    payment.paidDate = new Date();
-  }
-
-  await payment.save();
-  const updated = await Payment.findById(payment._id)
-    .populate('createdBy', 'firstName lastName email')
-    .lean();
-
-  return success(res, { payment: updated }, 'Payment updated');
+  const body = Object.fromEntries(PAYMENT_UPDATE_FIELDS.filter(k => req.body?.[k] !== undefined).map(k => [k, req.body[k]]));
+  const result = await operations.run({ actor: req.user._id, key: operations.keyFrom(req),
+    scope: `payment:update:${payment._id}`, payload: body, model: 'Payment', lead: payment.lead,
+    entity: payment._id, action: 'updated', prepare: async () => {
+      const doc = await Payment.findById(payment._id);
+      if (!doc) throw new ApiError(404, 'Payment not found');
+      const before = paymentSnapshot(doc);
+      Object.assign(doc, body);
+      if (body.status === 'paid' && !doc.paidDate) doc.paidDate = new Date();
+      return { doc, effects: { before, after: paymentSnapshot(doc), changedFields: Object.keys(body) } };
+    } });
+  const updated = await Payment.findById(result.id).populate('createdBy', 'firstName lastName email').lean();
+  return success(res, { payment: updated, propagation: result.propagation }, result.propagation.status === 'pending' ? 'Payment saved; audit pending' : 'Payment updated', result.propagation.status === 'pending' ? 202 : 200);
 });
 
 /* ── DELETE /api/payments/:id — delete a payment record ──────────────── */
 
 const deletePayment = asyncHandler(async (req, res) => {
-  const payment = await Payment.findById(req.params.id);
+  const payment = await Payment.findById(req.params.id) || await operations.deletedTarget(req, 'Payment', req.params.id);
   if (!payment) throw new ApiError(404, 'Payment not found');
 
   const leadIds = await allowedLeadIds(req);
@@ -256,8 +271,14 @@ const deletePayment = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Forbidden: you do not have access to this payment');
   }
 
-  await Payment.deleteOne({ _id: payment._id });
-  return success(res, null, 'Payment deleted');
+  const result = await operations.run({ actor: req.user._id, key: operations.keyFrom(req),
+    scope: `payment:delete:${payment._id}`, payload: {}, model: 'Payment', lead: payment.lead,
+    entity: payment._id, action: 'deleted', prepare: async () => {
+      const doc = await Payment.findById(payment._id);
+      if (!doc) throw new ApiError(404, 'Payment not found');
+      return { doc, effects: { before: paymentSnapshot(doc) } };
+    } });
+  return success(res, { propagation: result.propagation }, result.propagation.status === 'pending' ? 'Payment deletion pending' : 'Payment deleted', result.propagation.status === 'pending' ? 202 : 200);
 });
 
 module.exports = {

@@ -1,0 +1,62 @@
+{
+  "source": "Disposable synthetic fixture ONLY; no historical CRM records were inspected",
+  "generatedAt": "2026-10-28T11:00:24.704Z",
+  "mode": "read-only",
+  "timezone": "Asia/Kolkata",
+  "limit": 10000,
+  "callbacks": [
+    {
+      "collection": "interactions",
+      "entityId": "6ae1d5c84161d2fed6543cb7",
+      "leadId": "6ae1d5c84161d2fed6543cb3",
+      "timezone": "Asia/Kolkata",
+      "businessReviewRequired": true,
+      "classification": "possible-host-timezone-drift",
+      "confidence": "medium",
+      "driftMinutes": 330,
+      "reason": "Stored clock and instant disagree; rescheduling or a historical timezone policy can also explain this. Confirm intent before migration."
+    },
+    {
+      "collection": "interactions",
+      "entityId": "6ae1d5c84161d2fed6543cb8",
+      "leadId": "6ae1d5c84161d2fed6543cb3",
+      "timezone": "Asia/Kolkata",
+      "businessReviewRequired": false,
+      "classification": "consistent-with-configured-clock",
+      "confidence": "high"
+    },
+    {
+      "collection": "callbacks",
+      "entityId": "6ae1d5c84161d2fed6543cb9",
+      "leadId": "6ae1d5c84161d2fed6543cb3",
+      "timezone": "Asia/Kolkata",
+      "businessReviewRequired": true,
+      "classification": "original-wall-clock-unavailable",
+      "confidence": "low",
+      "reason": "An instant alone cannot establish the author’s intended local time."
+    }
+  ],
+  "countryMirrors": [
+    {
+      "entityId": "6ae1d5c84161d2fed6543cb6",
+      "leadId": "6ae1d5c84161d2fed6543cb3",
+      "universityId": "6ae1d5c84161d2fed6543cb4",
+      "classification": "empty-country-mirror",
+      "confidence": "high",
+      "businessReviewRequired": true,
+      "reason": "Legacy mirrors lack canonical application IDs; review master-data changes and same-name institutions before repair."
+    }
+  ],
+  "truncated": {},
+  "examined": {
+    "interactions": 2,
+    "callbacks": 1,
+    "applications": 1,
+    "legacyMirrors": 1
+  },
+  "counts": {
+    "callbacks": 3,
+    "suspiciousCallbacks": 2,
+    "incompleteCountryMirrors": 1
+  }
+}

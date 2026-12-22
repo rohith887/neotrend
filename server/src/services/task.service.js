@@ -79,11 +79,33 @@ const POPULATE = [
   { path: 'lead', select: 'referenceId studentName' },
 ];
 
+const assertDispositionTaskAccess = async (actorId, task) => {
+  if (!task.sourceInteraction) return;
+  const actor = await User.findById(actorId).populate('role', 'code name').lean();
+  await require('./counselorAccess.service').assertForReq({ user: { _id: actorId }, role: actor?.role }, task.lead);
+};
+const syncDispositionTask = async task => {
+  if (!task.sourceInteraction) return;
+  const Interaction = require('../models/Interaction');
+  const interaction = await Interaction.findById(task.sourceInteraction).select('+lastMutation').lean();
+  if (!interaction) return;
+  const closed = ['done', 'cancelled'].includes(task.status);
+  await Interaction.updateOne({ _id: interaction._id }, closed
+    ? { $set: { callbackCompletedAt: task.completedAt || new Date() } }
+    : { $unset: { callbackCompletedAt: 1 }, ...(task.dueAt ? { $set: { callbackDateTime: task.dueAt } } : {}) });
+  // Only the currently accepted disposition may change the operational queue.
+  await Lead.updateOne({ _id: task.lead, dispositionOperation: interaction.lastMutation,
+    status: closed ? 'callback' : 'callback-completed' }, { $set: { status: closed ? 'callback-completed' : 'callback' } });
+};
+
 /* ── CRUD ──────────────────────────────────────────────────────────── */
 
 const createTask = async (actorId, payload = {}) => {
   if (!payload.title || !String(payload.title).trim()) {
     throw new ApiError(400, 'Title is required');
+  }
+  if (payload.leadId && await require('./counselorAccess.service').counselorUser(actorId)) {
+    await require('./counselorAccess.service').assertStudent(actorId, payload.leadId);
   }
   const assignedTo = payload.assignedTo || actorId;
 
@@ -138,6 +160,16 @@ const createTask = async (actorId, payload = {}) => {
   return mapTask(populated);
 };
 
+// Application tasks are self-assigned, so the existing notification contract
+// emits no assignment alert. Stable IDs make downstream delivery retryable.
+const ensureApplicationTask = async (operationId, actorId, payload) => {
+  await Task.updateOne({ _id: operationId }, { $setOnInsert: {
+    title: String(payload.title).trim().slice(0, 200), type: payload.type,
+    lead: payload.leadId, application: payload.applicationId,
+    assignedTo: actorId, assignedBy: actorId,
+  } }, { upsert: true, runValidators: true });
+};
+
 const listTasks = async ({ scope = 'mine', actorId, status, assignedTo, type, page = 1, pageSize = 20 } = {}) => {
   const filter = {};
   if (scope === 'team') {
@@ -150,6 +182,7 @@ const listTasks = async ({ scope = 'mine', actorId, status, assignedTo, type, pa
   else if (status) filter.status = status;
   if (type) filter.type = type;
 
+  await require('./counselorAccess.service').restrictLinked(actorId, filter, 'lead', { history: ['done', 'cancelled'].includes(status) });
   const lim = Math.min(100, Math.max(1, Number(pageSize) || 20));
   const skip = Math.max(0, ((Number(page) || 1) - 1) * lim);
 
@@ -161,16 +194,19 @@ const listTasks = async ({ scope = 'mine', actorId, status, assignedTo, type, pa
   return { rows: rows.map(mapTask), total, page: Number(page) || 1, pageSize: lim };
 };
 
-const getTaskById = async (id) => {
+const getTaskById = async (id, actorId) => {
   const t = await Task.findById(id).populate(POPULATE).lean();
   if (!t) throw new ApiError(404, 'Task not found');
+  if (actorId && t.lead && await require('./counselorAccess.service').counselorUser(actorId)) await require('./counselorAccess.service').assertStudent(actorId, t.lead._id || t.lead, { active: false });
   return mapTask(t);
 };
 
 const updateTask = async (actorId, id, patch = {}) => {
   const task = await Task.findById(id);
   if (!task) throw new ApiError(404, 'Task not found');
+  await assertDispositionTaskAccess(actorId, task);
 
+  if (task.lead && await require('./counselorAccess.service').counselorUser(actorId)) await require('./counselorAccess.service').assertStudent(actorId, task.lead);
   const reassignedTo =
     patch.assignedTo && String(patch.assignedTo) !== String(task.assignedTo)
       ? patch.assignedTo
@@ -208,6 +244,7 @@ const updateTask = async (actorId, id, patch = {}) => {
   }
 
   await task.save();
+  await syncDispositionTask(task);
 
   if (reassignedTo) {
     notificationService
@@ -253,10 +290,12 @@ const updateTaskStatusSelf = async (actorId, id, status) => {
   if (!Task.TASK_STATUSES.includes(status)) throw new ApiError(400, `Invalid status: ${status}`);
   const task = await Task.findById(id);
   if (!task) throw new ApiError(404, 'Task not found');
+  await assertDispositionTaskAccess(actorId, task);
   if (String(task.assignedTo) !== String(actorId)) {
     throw new ApiError(403, 'You can only update your own tasks');
   }
 
+  if (task.lead && await require('./counselorAccess.service').counselorUser(actorId)) await require('./counselorAccess.service').assertStudent(actorId, task.lead);
   if (status === 'done' && task.status !== 'done') {
     task.completedAt = new Date();
     task.completedBy = actorId;
@@ -268,12 +307,18 @@ const updateTaskStatusSelf = async (actorId, id, status) => {
   }
   task.status = status;
   await task.save();
+  await syncDispositionTask(task);
 
   const populated = await Task.findById(task._id).populate(POPULATE).lean();
   return mapTask(populated);
 };
 
-const deleteTask = async (id) => {
+const deleteTask = async (id, actorId) => {
+  if (actorId && await require('./counselorAccess.service').counselorUser(actorId)) {
+    const target = await Task.findById(id);
+    if (!target) throw new ApiError(404, 'Task not found');
+    if (target.lead) await require('./counselorAccess.service').assertStudent(actorId, target.lead);
+  }
   const task = await Task.findByIdAndDelete(id);
   if (!task) throw new ApiError(404, 'Task not found');
   // Cascade-clean notifications pointing at the removed task.
@@ -485,6 +530,7 @@ const getAttentionSnapshot = async () => {
 };
 
 module.exports = {
+  ensureApplicationTask,
   createTask,
   listTasks,
   getTaskById,

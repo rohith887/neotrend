@@ -474,7 +474,7 @@ import CallAssistWelcomeNote from './callassist/CallAssistWelcomeNote.jsx';
           gridTemplateColumns: {
             xs: '1fr',
             md: (isAgent || isSupervisor)
-              ? 'minmax(320px, 35%) minmax(0, 1fr)'
+              ? 'minmax(300px, 31%) minmax(0, 1fr)' // narrower call panel, more room for the student profile
               : 'minmax(224px, 22%) minmax(0, 1fr) minmax(176px, 16%)',
           },
           gap: 0,

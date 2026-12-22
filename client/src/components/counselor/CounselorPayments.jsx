@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Box, Skeleton, Typography } from '@mui/material';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import VisibilityIcon from '@mui/icons-material/Visibility';
-import { AppDialog, AppIconButton, DataTable, FilterSelect, SearchField, StatusChip } from '../../ui/mui/index.js';
+import { AppDialog, AppIconButton, AppTabs, DataTable, FilterSelect, SearchField, StatusChip } from '../../ui/mui/index.js';
 import { useCachedFetch } from '../../context/CacheContext.jsx';
 import QueueStudentJourney from '../journey/QueueStudentJourney.jsx';
+import StudentPaymentQueue from './CounselorPaymentQueue.jsx';
 import { fetchPayments, fetchPaymentSummary, fetchPayment } from '../../api/payments.js';
 
 const STATUS_LABELS = {
@@ -164,10 +165,34 @@ export default function CounselorPayments({ routePayload, onNavigate }) {
   if (routePayload?._id) {
     return <QueueStudentJourney leadId={routePayload._id} stage="payments" queueId="payments" queueLabel="Payments" onNavigate={onNavigate} />;
   }
-  return <PaymentQueue onNavigate={onNavigate} />;
+  return <PaymentsHome onNavigate={onNavigate} />;
 }
 
-function PaymentQueue({ onNavigate }) {
+const PAYMENT_TABS = [
+  { id: 'queue', label: 'Student Payment Queue' },
+  { id: 'records', label: 'Payment Records' },
+];
+// Remembered for the session so returning from a student's journey lands on the tab you left.
+let lastTab = 'queue';
+
+function PaymentsHome({ onNavigate }) {
+  const [tab, setTab] = useState(lastTab);
+  const changeTab = (next) => { lastTab = next; setTab(next); };
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, px: 0.5 }}>
+      <Box sx={{ flexShrink: 0, mb: 0.5 }}>
+        <Typography sx={{ fontSize: 16, fontWeight: 700, color: 'text.primary', lineHeight: 1.25, letterSpacing: '-0.01em' }}>Payments</Typography>
+        <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.25 }}>
+          {tab === 'queue' ? 'Students who owe, are paying, or have paid. Open a student to record or edit a payment.' : 'Look up individual payment records and transactions.'}
+        </Typography>
+      </Box>
+      <AppTabs tabs={PAYMENT_TABS} value={tab} onChange={changeTab} ariaLabel="Payments views" pills sx={{ mb: 1.5 }} />
+      {tab === 'queue' ? <StudentPaymentQueue onNavigate={onNavigate} onShowRecords={() => changeTab('records')} /> : <PaymentRecords onNavigate={onNavigate} />}
+    </Box>
+  );
+}
+
+function PaymentRecords({ onNavigate }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -228,7 +253,7 @@ function PaymentQueue({ onNavigate }) {
 
   const renderActions = useCallback(
     (row) => (
-      <AppIconButton title="View payment details" onClick={() => handleView(row)}>
+      <AppIconButton title="View payment details" onClick={(e) => { e.stopPropagation(); handleView(row); }}>
         <VisibilityIcon sx={{ fontSize: 16 }} />
       </AppIconButton>
     ),
@@ -244,17 +269,7 @@ function PaymentQueue({ onNavigate }) {
   ];
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, px: 0.5 }}>
-      {/* ── Page header ───────────────────────────────────────────── */}
-      <Box sx={{ flexShrink: 0, mb: 1.5 }}>
-        <Typography sx={{ fontSize: 16, fontWeight: 700, color: 'text.primary', lineHeight: 1.25, letterSpacing: '-0.01em' }}>
-          Payments
-        </Typography>
-        <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.25 }}>
-          Track student payment status, dues and transaction activity.
-        </Typography>
-      </Box>
-
+    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
       {/* ── Compact KPI strip ─────────────────────────────────────── */}
       <Box
         sx={{

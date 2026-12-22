@@ -1,23 +1,26 @@
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '../../.env') });
-
-// Meta Graph API version used for ALL WhatsApp Business Platform Graph calls
-// (metadata retrieval + the direct template-message send path). Configurable
-// via WHATSAPP_GRAPH_API_VERSION; defaults to a supported, non-deprecated
-// version rather than the historical v19.0 hardcode.
 const WHATSAPP_GRAPH_API_VERSION = process.env.WHATSAPP_GRAPH_API_VERSION || 'v25.0';
 const hasValue = (value) => typeof value === 'string' && value.trim().length > 0;
 const SIP_DOMAIN = (process.env.SIP_DOMAIN || 'sip.grcti.com').trim();
 const SIP_WSS_URL = (process.env.SIP_WS_SERVER || 'wss://sip.grcti.com/ws').trim();
 const FREEPBX_PROVISIONING_URL = (process.env.FREEPBX_PROVISIONING_URL || 'https://sip.grcti.com/provisioning').trim();
 const FREEPBX_PROVISIONING_TOKEN = (process.env.FREEPBX_PROVISIONING_TOKEN || '').trim();
-// Shared OTP sign-in code. Enabled in EVERY environment (production
-// included) whenever a code is set — the sign-in screen is OTP-only, so
-// gating this to NODE_ENV=development left production with no way to log in.
-// OTP_CODE is the canonical name; DEV_OTP is kept as a legacy alias so
-// existing deployments keep working. Clear/remove both to disable OTP.
 const OTP_CODE = (process.env.OTP_CODE || process.env.DEV_OTP || '').trim();
 const OTP_ENABLED = hasValue(OTP_CODE);
+// Only http(s) URLs are usable; anything else (blank, "foo", "javascript:...") is treated as unset.
+const originOf = (value) => {
+  try {
+    const url = new URL(String(value || '').trim());
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : '';
+  } catch { return ''; }
+};
+const cleanUrl = (value) => (originOf(value) ? String(value).trim().replace(/\/+$/, '') : '');
+if (process.env.APP_URL && !cleanUrl(process.env.APP_URL)) {
+  // eslint-disable-next-line no-console
+  console.warn('[config] APP_URL is not a valid http(s) URL and is being ignored; falling back to CLIENT_URL or the local default.');
+}
+const APP_URL = cleanUrl(process.env.APP_URL) || cleanUrl(process.env.CLIENT_URL) || 'http://localhost:5173';
 
 // JWT_SECRET check (warning only; token behaviour is unchanged). When JWT_SECRET is unset the code
 // falls back to the built-in value below, which is visible in this source file (and is also the
@@ -43,12 +46,19 @@ module.exports = {
     secret: process.env.JWT_SECRET || 'change-me-super-secret-tasa-crm',
     expiresIn: process.env.JWT_EXPIRES_IN || '12h',
   },
-  clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+  // APP_URL is the one setting that moves the app between environments: http://localhost:5155 locally,
+  // https://<your-domain> live. Student links, referral links and the allowed browser origin all follow it.
+  // CLIENT_URL is only an optional extra allowed origin / fallback when APP_URL is absent.
+  appUrl: APP_URL,
+  clientUrl: APP_URL,
+  corsOrigins: [...new Set([originOf(APP_URL), originOf(process.env.CLIENT_URL)].filter(Boolean))],
+  // Study cycles are opt-in. Keep disabled until deployment audits complete.
+  studyCycles: { enabled: String(process.env.STUDY_CYCLES_ENABLED || '').trim().toLowerCase() === 'true' },
   sharedOtp: {
     enabled: OTP_ENABLED,
     code: OTP_ENABLED ? OTP_CODE : '',
   },
-  referralBaseUrl: process.env.REFERRAL_BASE_URL || process.env.CLIENT_URL || 'http://localhost:5173',
+  referralBaseUrl: process.env.REFERRAL_BASE_URL || APP_URL,
   // Canonical business timezone for all "today", daily aggregation and date
   // bucketing. Every report/KPI module must use this single value so that
   // User Management, Reports, Dashboard and Agent Workspace agree.

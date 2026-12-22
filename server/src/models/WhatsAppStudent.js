@@ -15,6 +15,9 @@ const whatsappStudentSchema = new mongoose.Schema(
     email: { type: String, required: true, trim: true, lowercase: true },
     preferredCountry: { type: String, required: true, trim: true },
     preferredIntake: { type: String, required: true, trim: true },
+    // The Lead this submission created, or the existing Lead it matched (same phone/email).
+    lead: { type: mongoose.Schema.Types.ObjectId, ref: 'Lead', default: null },
+    leadCreated: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

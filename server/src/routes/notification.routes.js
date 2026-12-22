@@ -30,7 +30,9 @@ router.get('/', protect, asyncHandler(async (req, res) => {
 }));
 
 router.get('/unread', protect, asyncHandler(async (req, res) => {
-  const count = await notificationService.unreadCount(req.user._id);
+  // Optional `types=a,b` counts only those notification types (the Agent badge counts a subset).
+  const types = String(req.query.types || '').split(',').map((t) => t.trim()).filter(Boolean).slice(0, 20);
+  const count = await notificationService.unreadCount(req.user._id, { types });
   return success(res, { count }, 'Unread count fetched');
 }));
 

@@ -43,8 +43,10 @@ const paymentSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+paymentSchema.add({ lastMutation: { type: mongoose.Schema.Types.ObjectId, select: false } });
 paymentSchema.index({ lead: 1, status: 1 });
 paymentSchema.index({ lead: 1, paymentType: 1 });
+paymentSchema.index({ lead: 1, createdAt: -1, _id: -1 });
 paymentSchema.index({ createdBy: 1 });
 
 module.exports = mongoose.model('Payment', paymentSchema);

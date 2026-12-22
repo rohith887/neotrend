@@ -24,6 +24,11 @@ const interactionSchema = new mongoose.Schema(
     lead:        { type: mongoose.Schema.Types.ObjectId, ref: 'Lead',        required: true, index: true },
     agent:       { type: mongoose.Schema.Types.ObjectId, ref: 'User',        required: true, index: true },
     disposition: { type: mongoose.Schema.Types.ObjectId, ref: 'Disposition', required: true, index: true },
+    dispositionCode: { type: String },
+    connectionOutcome: { type: String, enum: ['connected', 'not-connected'] },
+    qualificationDecision: { type: Boolean },
+    application: { type: mongoose.Schema.Types.ObjectId, ref: 'Application' },
+    callbackCompletedAt: { type: Date },
 dispositionName: {
   type: String,
   required: true,
@@ -83,7 +88,8 @@ dispositionPriority: {
   { timestamps: true }
 );
 
-interactionSchema.index({ lead: 1, calledAt: -1 });
+interactionSchema.index({ lead: 1, calledAt: -1, createdAt: -1, _id: -1 });
 interactionSchema.index({ agent: 1, calledAt: -1 });
+interactionSchema.add({ lastMutation: { type: mongoose.Schema.Types.ObjectId, select: false } });
 
 module.exports = mongoose.model('Interaction', interactionSchema);

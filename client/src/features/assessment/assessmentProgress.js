@@ -34,6 +34,9 @@ export const answerEntries = (question, answers) => {
 export const FLEXIBILITY_FIELDS = ['considerAlternativeUniversities', 'considerDifferentCourseInSameArea', 'considerDifferentCountryForCareer'];
 export const normalizeLegacyAnswers = answers => ({ ...answers, flexibility: { ...answers.flexibility,
   ...Object.fromEntries(FLEXIBILITY_FIELDS.map(field => [field, answers.flexibility?.[field] === 'Maybe' ? 'No' : answers.flexibility?.[field] || ''])) } });
+// Single source for the contact checks, used by questionIssue and the profile card.
+export const isValidEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
+export const isValidMobile = value => String(value || '').replace(/\D/g, '').length >= 7;
 const percentage = value => typeof value === 'string' && /^\d+(\.\d+)?\s*%?$/.test(value.trim()) && parseFloat(value) >= 0 && parseFloat(value) <= 100;
 
 // Readiness for the form, not a score. The server still validates all responses.
@@ -41,7 +44,7 @@ export const questionIssue = (question, answers, { allowEmptyFlexibility = false
   if (question.id === 'q_student_info') {
     const s = answers.studentInfo;
     if (!s.fullName?.trim() || !s.city?.trim() || !s.targetDegree || !s.intendedIntake) return 'Complete your name, city, degree level, and intake.';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email?.trim() || '') || String(s.mobile || '').replace(/\D/g, '').length < 7) return 'Enter a valid email address and mobile number.';
+    if (!isValidEmail(s.email) || !isValidMobile(s.mobile)) return 'Enter a valid email address and mobile number.';
     return '';
   }
   if (question.id === 'q_academic_scores') {

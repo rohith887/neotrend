@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField } from '@mui/material';
 import SupportAgentIcon from '@mui/icons-material/SupportAgent';
 import SecondaryButton from '../ui/mui/SecondaryButton.jsx';
+import MoveToP1Button from './MoveToP1Button.jsx';
 import client from '../api/client.js';
 import { useAgent, CALL_ACTIVE } from '../context/AgentContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
@@ -26,7 +27,8 @@ export default function CounselorHandoffButton() {
     finally { setBusy(false); }
   };
   return <>
-    <Box sx={{ mt: 3 }}>
+    <Box sx={{ mt: 3, display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+      <MoveToP1Button />
       <SecondaryButton
         size="small"
         startIcon={<SupportAgentIcon sx={{ fontSize: 15 }} />}

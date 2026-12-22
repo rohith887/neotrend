@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   Alert,
@@ -7,11 +7,86 @@ import {
   Card,
   CircularProgress,
   TextField,
+  Typography,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import { muiLightTheme } from '../theme/muiTheme.js';
 import logo from '../assets/tasa-logo.png';
 import { useAuth } from '../context/AuthContext.jsx';
+
+/* Six one-digit boxes for the sign-in code. Typing moves to the next box, Backspace goes back,
+   arrow keys move, and pasting (or the phone's autofill) fills all six at once. The value is kept as a
+   6-character string; an empty box is a space, so the "6 digits" check fails until every box is filled. */
+const OTP_LENGTH = 6;
+function OtpBoxes({ value, onChange, disabled, error }) {
+  const refs = useRef([]);
+  const digits = Array.from({ length: OTP_LENGTH }, (_, i) => (/\d/.test(value[i] || '') ? value[i] : ''));
+  const commit = (next) => onChange(next.map((d) => d || ' ').join('').replace(/\s+$/, ''));
+  const focus = (i) => refs.current[Math.max(0, Math.min(OTP_LENGTH - 1, i))]?.focus();
+
+  const fillFrom = (start, text) => {
+    const incoming = text.replace(/\D/g, '').slice(0, OTP_LENGTH - start).split('');
+    if (!incoming.length) return;
+    const next = [...digits];
+    incoming.forEach((d, k) => { next[start + k] = d; });
+    commit(next);
+    focus(start + incoming.length);
+  };
+
+  const onKeyDown = (i) => (e) => {
+    if (e.key === 'Backspace') {
+      e.preventDefault();
+      const next = [...digits];
+      if (next[i]) { next[i] = ''; commit(next); } else if (i > 0) { next[i - 1] = ''; commit(next); focus(i - 1); }
+    } else if (e.key === 'ArrowLeft') { e.preventDefault(); focus(i - 1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); focus(i + 1); }
+  };
+
+  return (
+    <Box sx={{ mb: 2 }}>
+      <Typography component="label" sx={{ display: 'block', fontSize: 13.5, fontWeight: 600, color: error ? 'error.main' : 'text.primary', mb: 1 }}>
+        Enter OTP
+      </Typography>
+      <Box sx={{ display: 'grid', gridTemplateColumns: `repeat(${OTP_LENGTH}, minmax(0, 1fr))`, gap: { xs: 1, sm: 1.25 } }} role="group" aria-label="One-time code">
+        {digits.map((d, i) => (
+          <Box
+            key={i}
+            component="input"
+            ref={(el) => { refs.current[i] = el; }}
+            value={d}
+            disabled={disabled}
+            autoFocus={i === 0}
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={OTP_LENGTH}
+            autoComplete={i === 0 ? 'one-time-code' : 'off'}
+            aria-label={`Digit ${i + 1}`}
+            onFocus={(e) => e.target.select()}
+            onKeyDown={onKeyDown(i)}
+            onPaste={(e) => { e.preventDefault(); fillFrom(i, e.clipboardData.getData('text')); }}
+            onChange={(e) => {
+              const typed = e.target.value.replace(/\D/g, '');
+              if (!typed) return;
+              // One digit normally; several when the browser autofills the code into a box.
+              fillFrom(i, typed.length > 1 && d && typed.startsWith(d) ? typed.slice(1) : typed);
+            }}
+            sx={{
+              width: '100%', height: 54, p: 0,
+              textAlign: 'center', fontSize: 22, fontWeight: 700, fontFamily: 'inherit', color: 'text.primary',
+              border: 1.5, borderColor: error ? 'error.main' : d ? 'primary.main' : '#c3cad5', borderRadius: 2,
+              bgcolor: d ? alpha(muiLightTheme.palette.primary.main, 0.05) : '#fff',
+              outline: 'none', caretColor: 'transparent',
+              transition: 'border-color 120ms ease, box-shadow 120ms ease',
+              '&:focus': { borderColor: 'primary.main', boxShadow: `0 0 0 3px ${alpha(muiLightTheme.palette.primary.main, 0.18)}` },
+              '&:disabled': { opacity: 0.6 },
+            }}
+          />
+        ))}
+      </Box>
+      <Typography sx={{ minHeight: 20, mt: 0.5, fontSize: 12, color: 'error.main' }}>{error || ''}</Typography>
+    </Box>
+  );
+}
 
 export default function SignIn() {
   const { user, loggingIn, requestOtp, verifyOtp } = useAuth();
@@ -226,27 +301,11 @@ export default function SignIn() {
           )}
 
           {otpSent && (
-            <TextField
-              fullWidth
-              label="Enter OTP"
-              placeholder="000000"
+            <OtpBoxes
               value={otp}
-              onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              onChange={setOtp}
               disabled={loggingIn}
-              autoComplete="one-time-code"
-              autoFocus
-              error={!!errors.otp}
-              helperText={errors.otp || ' '}
-              slotProps={{
-                inputLabel: { shrink: true },
-                htmlInput: { inputMode: 'numeric', maxLength: 6, pattern: '[0-9]*' },
-              }}
-              sx={{
-                mb: 2,
-                '& .MuiInputLabel-root': { fontWeight: 600, fontSize: 13.5 },
-                '& .MuiOutlinedInput-root': { height: 52, borderRadius: 2, fontSize: 14.5 },
-                '& input': { letterSpacing: '0.35em', textAlign: 'center', fontSize: 17 },
-              }}
+              error={errors.otp}
             />
           )}
 

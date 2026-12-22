@@ -45,8 +45,13 @@ const getMyStudents = asyncHandler(async (req, res) => {
   return success(res, data, 'Students fetched');
 });
 
+const getPaymentQueue = asyncHandler(async (req, res) => {
+  const data = await require('../services/counselorPaymentQueue.service').getPaymentQueue(req.user._id, req.query);
+  return success(res, data, 'Payment queue fetched');
+});
+
 const getCounselorDashboard = asyncHandler(async (req, res) => {
-  const data = await counselorOpsService.getCounselorDashboard(req.user._id);
+  const data = await counselorOpsService.getCounselorDashboard(req.user._id, req.query);
   return success(res, data, 'Dashboard data fetched');
 });
 
@@ -66,12 +71,20 @@ const completeCounseling = asyncHandler(async (req, res) => {
 });
 
 const getRegistrationQueue = asyncHandler(async (req, res) => {
-  const data = await counselorOpsService.getRegistrationQueue(req.query);
+  const data = await counselorOpsService.getRegistrationQueue(req.query, req.user._id);
   return success(res, data, 'Registration queue fetched');
 });
 
+const fetchStudent = asyncHandler(async (req, res) => success(res,
+  { lead: await require('../services/counselorQueue.service').fetchStudent(req.user._id, { leadId: req.body?.leadId }) }, 'Counselor queue checked'));
+const renewClaim = asyncHandler(async (req, res) => success(res, { lead: await require('../services/counselorQueue.service')
+  .renewClaim(req.user._id, req.params.leadId, req.body.counselorAssignedAt) }, 'Claim renewed'));
+const releaseClaim = asyncHandler(async (req, res) => success(res, { lead: await require('../services/counselorQueue.service')
+  .releaseClaim(req.user._id, req.params.leadId, req.body.counselorAssignedAt) }, 'Student returned to queue'));
+
 module.exports = {
+  fetchStudent, renewClaim, releaseClaim,
   createCounselor, getCounselor, getCounselorByUser, listCounselors, updateCounselor,
-  getMyStudents, getCounselorDashboard, getRegistrationDetail, updateRegistration,
+  getMyStudents, getPaymentQueue, getCounselorDashboard, getRegistrationDetail, updateRegistration,
   completeCounseling, getRegistrationQueue,
 };

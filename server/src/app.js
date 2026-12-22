@@ -19,24 +19,26 @@ app.set('trust proxy', trustProxySetting(process.env.TRUST_PROXY, config.nodeEnv
 app.use(helmet());
 // CORS is path-aware: the public WhatsApp intake endpoints (POST /api/leads/whatsapp,
 // POST /api/whatsapp-students, duplicate-mobile GET /api/leads/check-mobile, and the
-// /api/referrals/public pages) must accept requests from any origin (standalone forms
-// opened from WhatsApp, any static host, Meta webhooks). All other routes stay
+// /api/referrals/public pages) and the website enquiry form (POST /api/leads/website) must
+// accept requests from any origin (standalone forms opened from WhatsApp, the public website,
+// any static host, Meta webhooks). All other routes stay
 // restricted to the CRM client origin.
 app.use((req, res, next) => {
   const isPublicIntake = req.path === '/api/leads/whatsapp'
+    || req.path === '/api/leads/website'
     || req.path === '/api/leads/check-mobile'
     || req.path === '/api/whatsapp-students'
     || req.path.startsWith('/api/referrals/public');
-  cors(isPublicIntake ? {} : { origin: config.clientUrl, credentials: true })(req, res, next);
+  cors(isPublicIntake ? {} : { origin: config.corsOrigins, credentials: true })(req, res, next);
 });
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 // No `$`-prefixed keys (Mongo operators) at any depth in body/query; bodies nested deeper than 20 -> 400.
 app.use(rejectOperatorKeys);
-
-if (config.nodeEnv !== 'test') app.use(morgan('dev'));
 // Unanswered after 60 s (3 min for imports/uploads): reply with a clear "taking too long" message.
 app.use('/api', requestTimeout);
+
+if (config.nodeEnv !== 'test') app.use(morgan('dev'));
 
 // Audit trail — records every /api request into the SystemLog store.
 app.use(systemLogMiddleware);

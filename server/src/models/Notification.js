@@ -31,6 +31,8 @@ const NOTIFICATION_TYPES = [
   // or mobile number → every supervisor gets an alert so contact-detail
   // access stays auditable.
   'contact-viewed',
+  // A lead was assigned to an agent: the agent and every supervisor are told.
+  'lead-assigned',
   'info',
 ];
 

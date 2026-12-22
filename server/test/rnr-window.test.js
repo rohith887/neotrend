@@ -1,56 +1,60 @@
-// RNR rules: a 24-hour attempt window starting at the FIRST RNR, 3 attempts per window,
-// Bucket 1 = first window still running, Bucket 2 = after it, RNR 6+ = 7 or more in total.
+// RNR rules: 3 attempts per business day (IST), Bucket 1 = the lead's first RNR day,
+// Bucket 2 = from the next day, RNR 6+ = 7 or more in total.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { rnrWindowState, isEscalated, isClosedForToday } = require('../src/services/rnr.service');
 
-const H = 3600e3;
-const T0 = new Date('2026-12-10T09:00:00Z').getTime();
-const at = (...hoursAfterFirst) => hoursAfterFirst.map((h) => new Date(T0 + h * H));
-const now = (hoursAfterFirst) => new Date(T0 + hoursAfterFirst * H);
+// IST helper: ist(day, 'HH:MM') in December 2026.
+const ist = (day, hhmm) => new Date(`2026-12-${String(day).padStart(2, '0')}T${hhmm}:00+05:30`);
 
 test('no RNR yet', () => {
-  assert.deepEqual(rnrWindowState([], now(1)), { used: 0, total: 0, bucket: 0, reopensAt: null });
+  assert.deepEqual(rnrWindowState([], ist(10, '10:00')), { used: 0, total: 0, bucket: 0, reopensAt: null });
 });
 
-test('1 to 3 RNRs inside the first 24 hours: Bucket 1; the 3rd closes the lead until the window ends', () => {
-  assert.equal(rnrWindowState(at(0), now(1)).bucket, 1);
-  assert.equal(rnrWindowState(at(0, 2), now(3)).used, 2);
-  const full = rnrWindowState(at(0, 2, 5), now(6));
+test('1 to 3 RNRs on the first day: Bucket 1; the 3rd closes the lead until the next day', () => {
+  assert.equal(rnrWindowState([ist(10, '09:10')], ist(10, '10:00')).bucket, 1);
+  assert.equal(rnrWindowState([ist(10, '09:10'), ist(10, '11:00')], ist(10, '12:00')).used, 2);
+  const full = rnrWindowState([ist(10, '09:10'), ist(10, '11:00'), ist(10, '19:55')], ist(10, '19:59'));
   assert.equal(full.used, 3);
   assert.equal(full.bucket, 1);
   assert.equal(isClosedForToday(full.used), true);
-  assert.equal(full.reopensAt.getTime(), T0 + 24 * H, 'a new attempt is allowed 24 hours after the FIRST RNR, not at midnight');
+  assert.equal(full.reopensAt.getTime(), ist(11, '00:00').getTime(), 'a new attempt is allowed from the start of the next day');
 });
 
-test('after the first 24 hours the lead is in Bucket 2 and gets a fresh window', () => {
-  const s = rnrWindowState(at(0, 2, 5), now(25));
+test('the next day the lead moves to Bucket 2 and has a fresh allowance of 3', () => {
+  const day1 = [ist(10, '09:10'), ist(10, '11:00'), ist(10, '19:55')];
+  const s = rnrWindowState(day1, ist(11, '09:00'));
   assert.equal(s.bucket, 2);
   assert.equal(s.used, 0);
   assert.equal(isClosedForToday(s.used), false);
-  const second = rnrWindowState(at(0, 2, 5, 26), now(27));
-  assert.equal(second.used, 1, 'the first RNR after the window starts a new window');
+  const second = rnrWindowState([...day1, ist(11, '09:30')], ist(11, '10:00'));
+  assert.equal(second.used, 1);
   assert.equal(second.bucket, 2);
   assert.equal(second.total, 4);
 });
 
-test('the window starts at the first RNR, not at midnight: 23h59m later still counts, 24h exactly starts a new window', () => {
-  assert.equal(rnrWindowState(at(0, 23.98), now(23.99)).used, 2);
-  assert.equal(rnrWindowState(at(0, 23.98), now(24)).used, 0, 'at exactly 24 hours the window has ended');
-  assert.equal(rnrWindowState(at(0, 24), now(24.5)).used, 1);
+test('the day is the IST calendar day, not 24 hours: 23:50 and 00:10 are different days', () => {
+  assert.equal(rnrWindowState([ist(10, '23:50')], ist(11, '00:10')).used, 0);
+  assert.equal(rnrWindowState([ist(10, '23:50')], ist(11, '00:10')).bucket, 2);
+  assert.equal(rnrWindowState([ist(10, '09:00'), ist(10, '23:50')], ist(10, '23:55')).used, 2);
+});
+
+test('a lead called once yesterday is Bucket 2 today even with one RNR in total', () => {
+  assert.equal(rnrWindowState([ist(10, '10:00')], ist(11, '10:00')).bucket, 2);
 });
 
 test('RNR 6+ means 7 or more in total', () => {
   assert.equal(isEscalated(6), false);
   assert.equal(isEscalated(7), true);
-  const seven = rnrWindowState(at(0, 1, 2, 30, 31, 32, 60), now(61));
+  const six = [10, 10, 10, 11, 11, 11].map((d, i) => ist(d, `1${i}:00`));
+  assert.equal(isEscalated(rnrWindowState(six, ist(12, '10:00')).total), false);
+  const seven = rnrWindowState([...six, ist(12, '10:00')], ist(12, '10:30'));
   assert.equal(seven.total, 7);
   assert.equal(isEscalated(seven.total), true);
-  assert.equal(isEscalated(rnrWindowState(at(0, 1, 2, 30, 31, 32), now(61)).total), false);
 });
 
 test('unordered, invalid and missing times never throw', () => {
-  const s = rnrWindowState([new Date(T0 + 5 * H), 'nonsense', null, new Date(T0)], now(6));
+  const s = rnrWindowState([ist(10, '15:00'), 'nonsense', null, ist(10, '09:00')], ist(10, '16:00'));
   assert.equal(s.total, 2);
-  assert.equal(rnrWindowState(undefined, now(1)).total, 0);
+  assert.equal(rnrWindowState(undefined, ist(10, '10:00')).total, 0);
 });

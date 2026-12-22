@@ -3,6 +3,8 @@ const mongoose = require('mongoose');
 const dispositionSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, unique: true },
+    code: { type: String, trim: true, unique: true, sparse: true },
+    agentOnly: { type: Boolean, default: false },
     type: { type: String, enum: ['normal', 'priority'], default: 'normal' },
     priority: { type: String, enum: ['P1', 'P2', 'P3', null], default: null },
     label: { type: String, trim: true },

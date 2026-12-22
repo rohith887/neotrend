@@ -46,7 +46,7 @@ test('long remarks show as bullets by default; short ones are untouched', async 
   await expect(bulletsSwitch(page)).toBeChecked();
   await expect(page.getByText('Academic Background', { exact: true })).toBeVisible();
   await expect(page.getByText('Preferred Destination and Intake', { exact: true })).toBeVisible();
-  await expect(page.locator('[data-remark-bullets] li').filter({ hasText: 'Student completed B.Com from Sample College with 62% in 2024.' })).toHaveCount(1);
+  await expect(page.locator('[data-remark-bullets] [data-remark-paragraph]').filter({ hasText: 'Student completed B.Com from Sample College with 62% in 2024.' })).toHaveCount(1);
   await expect(page.locator('[data-remark-bullets]')).toHaveCount(2); // the two long remarks; the short one is not formatted
   await expect(page.getByText(SHORT)).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/remarks-bullets-on.png` });
@@ -114,9 +114,10 @@ test('copying only part of a remark copies just that part', async ({ page, conte
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await open(page, [CALLS[0]]);
   const copied = await page.evaluate(async () => {
-    const li = document.querySelector('[data-remark-bullets] li');
+    const node = document.querySelector('[data-remark-bullets] [data-remark-paragraph]').firstChild;
     const range = document.createRange();
-    range.selectNodeContents(li);
+    range.setStart(node, 0);
+    range.setEnd(node, 'Student completed B.Com from Sample College with 62% in 2024.'.length);
     const sel = window.getSelection();
     sel.removeAllRanges();
     sel.addRange(range);

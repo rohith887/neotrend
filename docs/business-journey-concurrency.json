@@ -1,0 +1,13 @@
+{
+    "leadId":  "6ae03f3ffd81ad258e101f5c",
+    "referenceId":  "GR-000005",
+    "statuses":  [
+                     201,
+                     201
+                 ],
+    "interactions":  2,
+    "dispositionEvents":  2,
+    "expectedInteractions":  1,
+    "runId":  "TEST-E2E-13c961b2",
+    "passed":  false
+}

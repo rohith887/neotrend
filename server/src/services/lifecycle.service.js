@@ -204,6 +204,14 @@ const populatedLead = (query) =>
  * @param {boolean}         [p.skipIfEqual]  – no-op when already at toStage (default true)
  * @returns updated populated lead document (lean), or the unchanged lead when skipped.
  */
+const flushLifecycleEvent = async leadId => {
+  const lead = await Lead.findById(leadId).select('+pendingLifecycleEvent').lean();
+  const event = lead?.pendingLifecycleEvent;
+  if (!event) return;
+  await Activity.updateOne({ _id: event._id }, { $setOnInsert: event }, { upsert: true, timestamps: false });
+  await Lead.updateOne({ _id: leadId, 'pendingLifecycleEvent._id': event._id }, { $unset: { pendingLifecycleEvent: 1 } });
+};
+
 const applyTransition = async ({
   leadId,
   actorId,
@@ -216,13 +224,31 @@ const applyTransition = async ({
   forwardOnly = false,
   note = '',
   skipIfEqual = true,
+  durable = false,
+  dispositionOperation = null,
 }) => {
   if (!LIFECYCLE_ALL_STAGES.includes(toStage)) {
     throw Object.assign(new Error(`Unknown lifecycle stage: ${toStage}`), { statusCode: 400 });
   }
 
-  const lead = await Lead.findById(leadId).lean();
+  if (durable) await flushLifecycleEvent(leadId);
+  const query = Lead.findById(leadId);
+  const lead = await (dispositionOperation ? query.select('+dispositionOperation +dispositionLifecycleOperation') : query).lean();
   if (!lead) throw Object.assign(new Error('Lead not found'), { statusCode: 404 });
+  // A delivery paused beyond its receipt lease must not replay an older
+  // disposition over a later accepted attempt. Fence the actual write too.
+  if (dispositionOperation && String(lead.dispositionOperation) !== String(dispositionOperation)) return lead;
+  if (dispositionOperation && String(lead.dispositionLifecycleOperation) === String(dispositionOperation)) return lead;
+  const dispositionFence = dispositionOperation ? { dispositionOperation, dispositionLifecycleOperation: { $ne: dispositionOperation } } : {};
+  const dispositionStamp = dispositionOperation ? { dispositionLifecycleOperation: dispositionOperation } : {};
+  const recordSkippedDisposition = async () => {
+    if (!dispositionOperation) return;
+    const written = await Lead.updateOne({ _id: leadId, ...dispositionFence,
+      lifecycleStage: lead.lifecycleStage ?? null }, { $set: dispositionStamp });
+    if (!written.matchedCount && !await Lead.exists({ _id: leadId, $or: [
+      { dispositionLifecycleOperation: dispositionOperation }, { dispositionOperation: { $ne: dispositionOperation } },
+    ] })) throw Object.assign(new Error('Lifecycle changed concurrently; reconciliation will retry'), { statusCode: 409 });
+  };
 
   const fromStage = deriveStage(lead);
   if (skipIfEqual && fromStage === toStage) {
@@ -232,15 +258,14 @@ const applyTransition = async ({
     if (waitingOn !== undefined) patch.waitingOn = waitingOn || null;
     if (nextAction !== undefined) patch.nextAction = String(nextAction || '').trim();
     if (nextActionDue !== undefined) patch.nextActionDue = nextActionDue || null;
-    if (!Object.keys(patch).length) return lead;
-    return populatedLead(Lead.findByIdAndUpdate(
-      leadId,
-      { $set: { ...patch, lifecycleUpdatedAt: new Date() } },
-      { new: true }
-    ));
+    if (!Object.keys(patch).length) { await recordSkippedDisposition(); return lead; }
+    const query = Lead.findOneAndUpdate({ _id: leadId, ...dispositionFence },
+      { $set: { ...patch, ...dispositionStamp, lifecycleUpdatedAt: new Date() } }, { new: true });
+    return durable ? query.lean() : populatedLead(query);
   }
 
   if (forwardOnly && rankOf(toStage) < rankOf(fromStage)) {
+    await recordSkippedDisposition();
     return lead; // silently refuse backward drift on automatic paths
   }
 
@@ -251,33 +276,32 @@ const applyTransition = async ({
     nextAction !== undefined ? String(nextAction || '').trim() : '';
   const resolvedSubStatus = subStatus !== undefined ? String(subStatus || '').trim() : '';
 
-  const updated = await populatedLead(Lead.findByIdAndUpdate(
-    leadId,
-    {
-      $set: {
+  const patch = {
         lifecycleStage: toStage,
         lifecycleSubStatus: resolvedSubStatus,
         waitingOn: resolvedWaitingOn || null,
         nextAction: resolvedNextAction,
         nextActionDue: nextActionDue !== undefined ? nextActionDue : lead.nextActionDue || null,
         lifecycleUpdatedAt: now,
-      },
-    },
-    { new: true }
-  ));
-
-  await recordLifecycleEvent({
-    leadId,
-    actorId,
-    fromStage,
-    toStage,
-    metadata: {
-      source,
-      note: note || undefined,
-      subStatus: resolvedSubStatus || undefined,
-      waitingOn: resolvedWaitingOn || undefined,
-    },
-  });
+      };
+  const eventMetadata = { source, note: note || undefined,
+    subStatus: resolvedSubStatus || undefined, waitingOn: resolvedWaitingOn || undefined };
+  let updated;
+  if (durable) {
+    const event = { _id: new (require('mongoose').Types.ObjectId)(), user: actorId,
+      type: 'LIFECYCLE_CHANGED', lead: lead._id, createdAt: now,
+      metadata: { previousStage: fromStage || null, newStage: toStage, ...eventMetadata } };
+    updated = await Lead.findOneAndUpdate({ _id: leadId,
+      ...dispositionFence,
+      lifecycleStage: lead.lifecycleStage ?? null, pendingLifecycleEvent: null }, {
+      $set: { ...patch, ...dispositionStamp, pendingLifecycleEvent: event },
+    }, { new: true }).lean();
+    if (!updated) throw Object.assign(new Error('Lifecycle changed concurrently; reconciliation will retry'), { statusCode: 409 });
+    await flushLifecycleEvent(leadId);
+  } else {
+    updated = await populatedLead(Lead.findByIdAndUpdate(leadId, { $set: patch }, { new: true }));
+    await recordLifecycleEvent({ leadId, actorId, fromStage, toStage, metadata: eventMetadata });
+  }
 
   return updated;
 };
@@ -285,11 +309,12 @@ const applyTransition = async ({
 /* Ensure the stored stage is at least `toStage` (forward-only, silent).
    Used by assignment flows where NEW_LEAD → ASSIGNED should happen even
    if the lead was already further along (then it's a no-op).           */
-const ensureStageReached = async ({ leadId, actorId, toStage, source }) => {
+const ensureStageReached = async ({ leadId, actorId, toStage, source, durable = false }) => {
+  if (durable) await flushLifecycleEvent(leadId);
   const lead = await Lead.findById(leadId).select('lifecycleStage').lean();
   if (!lead) return null;
   if (rankOf(deriveStage(lead)) >= rankOf(toStage)) return null;
-  return applyTransition({ leadId, actorId, toStage, source, forwardOnly: true });
+  return applyTransition({ leadId, actorId, toStage, source, forwardOnly: true, durable });
 };
 
 /* ── Decision helpers (pure) ───────────────────────────────────────── */
